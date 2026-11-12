@@ -12,6 +12,8 @@ source "${CURRENT_DIR}/lib/misc.sh"
 main() {
   misc_init_options
   misc_configure_zv_copy_line
+  misc_configure_synchronize_panes
+  misc_configure_paste_buffer_to_session_panes
 }
 
 main "$@"

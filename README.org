@@ -1,5 +1,4 @@
-#+title: tmux-misc
-#+author: valjean
+#+title: Tmux misc Config
 #+startup: overview
 
 * 简介
@@ -13,6 +12,10 @@ tmux-misc
 这是一个使用 [[https://github.com/tmux-plugins/tpm][TPM（Tmux Plugin Manager）]] 管理的个人 tmux 插件，用来集中维护自己常用的 tmux 配置和操作。
 
 当前包含 =zv-copy-line=：按下 =prefix + C-y= 后，将当前命令行从行首复制到行尾，并退出 copy mode。复制内容会进入 tmux buffer；当前实现不会主动写入系统剪贴板。
+
+同时包含同步窗格绑定：按下 =prefix + S= 切换当前窗口的 pane synchronization，并显示当前状态。
+
+按下 =prefix + Alt-s= 会将最近的 tmux buffer 依次粘贴到当前 session 的所有 panes，并向每个 pane 发送一次 =Enter=。
 
 * 目录结构
 
@@ -118,6 +121,66 @@ set -g @misc-zv-copy-line-delay 0.4
 #+begin_src tmux
 set -g @misc-zv-copy-line-key Y
 #+end_src
+
+* 当前功能：同步窗格
+
+默认绑定：
+
+#+begin_example
+prefix + S
+#+end_example
+
+该绑定执行：
+
+#+begin_src tmux
+bind S setw synchronize-panes \; display 'sync #{?synchronize-panes,on,off}'
+#+end_src
+
+每次按下 =prefix + S=，会切换当前窗口的 =synchronize-panes= 状态，并显示 =sync on= 或 =sync off=。
+
+* 当前功能：广播 tmux buffer
+
+默认绑定：
+
+#+begin_example
+prefix + Alt-s
+#+end_example
+
+该功能执行以下操作：
+
+1. 获取当前客户端所在的 session。
+2. 遍历该 session 下的所有 panes。
+3. 将最近的 tmux buffer 粘贴到每个 pane。
+4. 向每个 pane 发送一次 =Enter=。
+
+对应的 tmux 绑定使用 =M-s= 表示 Alt-s：
+
+#+begin_src bash
+tmux bind-key M-s run-shell \
+  "${CURRENT_DIR}/scripts/paste-buffer-to-session-panes.sh"
+#+end_src
+
+实际逻辑位于 =scripts/paste-buffer-to-session-panes.sh=。它会对所有 pane 执行输入发送，但不会等待前一个 pane 中的命令执行完成。如果 buffer 本身已经包含结尾换行，额外发送的 =Enter= 可能造成再次提交。
+
+发送前，脚本会先读取 buffer 并检查高危命令。当前拒绝以下类型的命令：
+
+- =rm=、=rmdir=；
+- =mkfs=、=fdisk=、=parted=、=wipefs=、=shred=；
+- =shutdown=、=reboot=、=poweroff=、=halt=；
+- 带有 =if== 或 =of== 参数的 =dd=；
+- =git reset --hard= 和强制 =git clean=；
+- =docker system prune=；
+- =kubectl delete=。
+
+如果 buffer 中匹配到上述命令，脚本会立即终止，不会向任何 pane 发送内容，并在 tmux 状态栏显示阻止提示。这是基于文本模式的保守检查，不是 Shell 解析器；新增命令或更复杂的脚本写法应继续扩展拒绝规则。
+
+发送前还会检查当前 session 中所有 pane 的 =pane_current_command=。只有当前前台进程属于以下 shell 时才允许广播：
+
+#+begin_example
+bash zsh fish sh dash ksh mksh
+#+end_example
+
+如果某个 pane 正在运行 =vim=、=nvim=、=less=、=top=、=python= 或其他非白名单程序，脚本会整体终止，不会出现部分 pane 已执行、部分 pane 未执行的情况。该检查判断的是当前前台进程，不是 shell prompt 的视觉内容，因此属于安全近似判断；使用自定义 shell 或 shell 包装程序时，需要相应扩展白名单。
 
 * TPM 的插件加载机制
 
