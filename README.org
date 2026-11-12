@@ -438,6 +438,114 @@ git diff --check
 - 用户自定义选项生效；
 - 重复执行插件不会产生错误或重复副作用。
 
+* 排查记录：插件没有生效
+
+** 现象
+
+本项目曾经使用下面的配置加载本地插件：
+
+#+begin_src tmux
+set -g @plugin 'file:///home/valjean/workspace/own/misc/tmux-misc'
+#+end_src
+
+手动执行下面的命令可以正常绑定 =M-s=：
+
+#+begin_src sh
+tmux bind-key -T prefix M-s display-message 'M-s pressed'
+#+end_src
+
+这说明 tmux 3.8 支持 =M-s=，终端也能够识别 Alt-s。问题不在 key 名称或 tmux 绑定语法，而在插件没有被 TPM 正常加载。
+
+** 不要用未绑定 key 的形式直接检查
+
+下面的命令在 key 尚未绑定时可能输出 =unknown key=，不适合用来判断一个 key 是否存在：
+
+#+begin_src sh
+tmux list-keys -T prefix M-s
+#+end_src
+
+应当列出整个 key table 后再匹配：
+
+#+begin_src sh
+tmux list-keys -T prefix | grep -Fq ' M-s '
+#+end_src
+
+脚本中可以写成：
+
+#+begin_src bash
+if tmux list-keys -T prefix | grep -Fq ' M-s '; then
+  echo 'M-s is already bound'
+else
+  echo 'M-s is not bound'
+fi
+#+end_src
+
+** 检查插件入口
+
+确认入口文件存在并且有执行权限：
+
+#+begin_src sh
+test -x misc.tmux
+test -x scripts/paste-buffer-to-session-panes.sh
+bash -n misc.tmux lib/misc.sh scripts/paste-buffer-to-session-panes.sh
+#+end_src
+
+入口中的绑定函数当前等价于：
+
+#+begin_src bash
+tmux bind-key -T prefix M-s run-shell \
+  "\${CURRENT_DIR}/scripts/paste-buffer-to-session-panes.sh"
+#+end_src
+
+不写 =-T prefix= 时，=bind-key= 默认也使用 =prefix= key table；显式写出来有助于阅读和排查。
+
+** 本地 file URL 与 Git 提交
+
+TPM 处理 =file://= 插件时，仍然按照 Git 插件处理：它需要从这个路径获取一个可安装的 Git 仓库，再将插件放入 =TMUX_PLUGIN_MANAGER_PATH= 下，之后才执行插件入口。
+
+因此，仅仅在工作区创建文件还不够。应先确认仓库状态：
+
+#+begin_src sh
+git status --short
+git log --oneline -1
+git ls-files
+#+end_src
+
+如果文件都显示为 =??=、仓库没有任何 commit，TPM 可能无法从这个本地仓库安装出可执行插件。正式使用前应提交插件文件：
+
+#+begin_src sh
+git add misc.tmux lib scripts README.org
+git commit -m 'add tmux misc plugin'
+#+end_src
+
+然后重新安装或刷新插件：
+
+#+begin_example
+prefix + I
+#+end_example
+
+再检查绑定：
+
+#+begin_src sh
+tmux list-keys -T prefix | grep -F ' M-s '
+#+end_src
+
+** 本地开发时直接运行
+
+在插件还没有 commit、只想测试当前工作区时，可以绕过 TPM，直接执行入口：
+
+#+begin_src tmux
+run-shell '/home/valjean/workspace/own/misc/tmux-misc/misc.tmux'
+#+end_src
+
+或者在 shell 中执行：
+
+#+begin_src sh
+./misc.tmux
+#+end_src
+
+直接运行和 TPM 加载二选一即可；如果两种方式同时使用，插件可能会被重复执行。开发完成并提交 Git 后，建议恢复为 TPM 管理。
+
 * 开发与检查
 
 入口脚本和函数库都是 Bash 脚本，提交前至少执行：

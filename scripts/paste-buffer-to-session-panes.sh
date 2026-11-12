@@ -20,7 +20,7 @@ fi
 
 session_id="$(tmux display-message -p '#{session_id}')" || exit 1
 
-shell_command_regex='^(bash|zsh|fish|sh|dash|ksh|mksh)$'
+shell_command_regex='^(bash|zsh|fish|sh|dash|ksh|mksh|tmux)$'
 non_shell_panes="$(
   tmux list-panes -s -t "$session_id" \
     -F '#{pane_id}\t#{pane_current_command}' |
