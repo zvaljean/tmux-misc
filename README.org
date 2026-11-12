@@ -1,0 +1,414 @@
+#+title: tmux-misc
+#+author: valjean
+#+startup: overview
+
+* 简介
+
+#+begin_quote
+#+begin_example
+tmux-misc
+#+end_example
+#+end_quote
+
+这是一个使用 [[https://github.com/tmux-plugins/tpm][TPM（Tmux Plugin Manager）]] 管理的个人 tmux 插件，用来集中维护自己常用的 tmux 配置和操作。
+
+当前包含 =zv-copy-line=：按下 =prefix + C-y= 后，将当前命令行从行首复制到行尾，并退出 copy mode。复制内容会进入 tmux buffer；当前实现不会主动写入系统剪贴板。
+
+* 目录结构
+
+#+begin_example
+tmux-misc/
+├── misc.tmux          # TPM 插件入口
+├── lib/
+│   └── misc.sh        # 可复用的 Bash 函数
+├── scripts/            # 需要独立进程执行的运行时脚本（预留）
+└── README.org
+#+end_example
+
+TPM 会执行插件根目录中具有执行权限的 =*.tmux= 文件，因此 =misc.tmux= 是插件的入口脚本。入口脚本负责加载函数库和注册 tmux 配置；需要在按键触发时单独运行的逻辑，可以放到 =scripts/= 中。
+
+* 安装
+
+** 安装 TPM
+
+如果还没有安装 TPM：
+
+#+begin_src sh
+git clone https://github.com/tmux-plugins/tpm ~/.tmux/plugins/tpm
+#+end_src
+
+然后在 tmux 配置文件中加入：
+
+#+begin_src tmux
+set -g @plugin 'tmux-plugins/tpm'
+#+end_src
+
+** 添加本插件
+
+将本仓库放在 TPM 的插件目录中，或者直接让 TPM 从 Git 仓库安装。使用 GitHub 仓库时，在 tmux 配置中加入：
+
+#+begin_src tmux
+set -g @plugin '用户或组织名/tmux-misc'
+#+end_src
+
+保留 TPM 初始化语句，并确保它位于 tmux 配置文件的末尾：
+
+#+begin_src tmux
+run '~/.tmux/plugins/tpm/tpm'
+#+end_src
+
+保存配置后，在 tmux 中按 =prefix + I= 安装或刷新插件。
+
+如果 tmux 已经运行，也可以重新加载配置：
+
+#+begin_src sh
+tmux source-file ~/.config/tmux/tmux.conf
+#+end_src
+
+实际路径以本机的 tmux 配置位置为准。
+
+* 当前功能：zv-copy-line
+
+** 默认行为
+
+默认绑定：
+
+#+begin_example
+prefix + C-y
+#+end_example
+
+执行流程如下：
+
+1. 向当前 pane 发送 =C-a=，移动到命令行行首。
+2. 延迟一小段时间，让终端完成光标移动。
+3. 进入 tmux copy mode。
+4. 执行 =copy-end-of-line-and-cancel=，复制到行尾并退出 copy mode。
+5. 向当前 pane 发送 =C-e=，恢复到命令行行尾。
+
+复制结果保存在 tmux buffer 中，可以使用 tmux 原有的粘贴操作，例如 =prefix + ]= 或 =prefix + p=（具体按键取决于个人配置）。
+
+** 命令别名
+
+插件还注册了 tmux 命令别名：
+
+#+begin_example
+zv-copy-line
+#+end_example
+
+因此除了按键绑定，也可以通过 tmux 命令执行：
+
+#+begin_src sh
+tmux zv-copy-line
+#+end_src
+
+** 可配置选项
+
+插件只在选项尚未设置时写入默认值，不会覆盖用户已有的配置。可以在 TPM 初始化之前设置：
+
+#+begin_src tmux
+# 修改快捷键
+set -g @misc-zv-copy-line-key C-y
+
+# 修改移动到 copy mode 前的延迟，单位为秒
+set -g @misc-zv-copy-line-delay 0.4
+#+end_src
+
+例如使用 =prefix + Y=：
+
+#+begin_src tmux
+set -g @misc-zv-copy-line-key Y
+#+end_src
+
+* TPM 的插件加载机制
+
+** TPM 如何加载插件
+
+TPM 本身也是通过 tmux 配置文件中的一行 =run= 加载的：
+
+#+begin_src tmux
+run '~/.tmux/plugins/tpm/tpm'
+#+end_src
+
+执行 TPM 后，大致会经历以下步骤：
+
+1. 读取 =TMUX_PLUGIN_MANAGER_PATH=。如果没有显式设置，TPM 会根据 tmux 配置文件位置选择插件目录。
+2. 从 tmux 配置文件中查找形如 =set -g @plugin '...' = 的插件声明。
+3. 根据插件名拼出插件目录，例如 =tmux-plugins/tmux-sensible= 对应插件目录中的 =tmux-sensible/=。
+4. 对每个已安装插件，执行插件根目录下所有匹配 =*.tmux= 的文件。
+5. 插件脚本通过普通的 =tmux set-option=、=tmux bind-key= 等命令配置当前 tmux server。
+
+因此，本项目的 =misc.tmux= 不是被 tmux 当作普通配置文件解析，而是由 TPM 作为 Bash 程序执行。它加载 =lib/misc.sh=，调用 =main=，然后注册配置和快捷键。
+
+TPM 只负责加载已经安装的插件；新插件的下载和安装由 =prefix + I= 触发。插件声明、用户选项和 TPM 的 =run= 行应放在配置文件中，其中 =run= 行保持在末尾。
+
+** 加载时机
+
+主要有以下几种加载时机：
+
+- tmux server 启动并读取配置文件时，执行配置末尾的 TPM =run= 行。
+- 在运行中的 tmux 中执行 =source-file= 或 =tmux source ~/.tmux.conf= 时，TPM 会再次执行。
+- 按下 TPM 的安装快捷键 =prefix + I= 后，TPM 安装插件并刷新 tmux 环境；刷新过程会再次加载插件。
+- 按下更新快捷键 =prefix + U= 后，更新完成并刷新环境，插件也会再次加载。
+
+插件的加载顺序通常取决于配置中 =@plugin= 声明的顺序。依赖其他插件的插件，应考虑加载顺序，并在 README 中说明依赖关系。
+
+** 是否会重复加载
+
+会。TPM 不会把插件入口脚本当作只执行一次的初始化程序。每次 TPM 被运行时，它都会重新扫描插件列表，并再次执行每个插件目录中的 =*.tmux= 文件。
+
+对本项目而言，每次加载都会：
+
+1. 创建一个新的 Bash 进程。
+2. 重新加载 =lib/misc.sh= 中的函数。
+3. 重新设置插件默认选项（但 =misc_set_default= 不覆盖已有用户选项）。
+4. 重新设置 =zv-copy-line= 命令别名。
+5. 重新绑定 =prefix + C-y=，或用户通过 =@misc-zv-copy-line-key= 设置的快捷键。
+
+所以插件入口必须尽量幂等，也就是重复执行后结果应与执行一次相同。建议：
+
+- 使用 =misc_set_default= 这类“仅在未设置时写入”的逻辑处理默认值；
+- 注册快捷键时考虑已有绑定，避免无意覆盖用户配置；
+- 不要在入口脚本中执行不可重复的外部副作用；
+- 需要创建文件、启动后台进程或下载资源时，先检查目标状态；
+- 不要依赖 Bash 进程中一次加载后仍然存在的变量或函数，因为下次加载会创建新的进程。
+
+要验证插件是否可以重复加载，可以连续执行：
+
+#+begin_src sh
+tmux source-file ~/.config/tmux/tmux.conf
+tmux source-file ~/.config/tmux/tmux.conf
+#+end_src
+
+然后检查快捷键和选项：
+
+#+begin_src sh
+tmux list-keys -T prefix C-y
+tmux show-options -g | grep '^@misc-'
+#+end_src
+
+重复加载不应产生错误，也不应出现重复的绑定、重复启动的进程或被覆盖的用户选项。
+
+* 扩展方式
+
+** 添加 tmux 配置
+
+将配置封装为函数，放在 =lib/misc.sh= 中：
+
+#+begin_src bash
+misc_configure_example() {
+  tmux set-option -g history-limit 50000
+}
+#+end_src
+
+然后在 =misc.tmux= 的 =main= 中调用：
+
+#+begin_src bash
+main() {
+  misc_init_options
+  misc_configure_zv_copy_line
+  misc_configure_example
+}
+#+end_src
+
+对于希望用户可以覆盖的设置，建议使用 tmux user option，并提供默认值：
+
+#+begin_src bash
+misc_init_options() {
+  misc_set_default @misc-example-value example
+}
+
+misc_configure_example() {
+  local value
+  value="$(tmux show-option -gv @misc-example-value)"
+  tmux set-option -g some-option "$value"
+}
+#+end_src
+
+这样用户可以在自己的 tmux 配置中写：
+
+#+begin_src tmux
+set -g @misc-example-value custom-value
+#+end_src
+
+** 添加自己的 Bash 函数
+
+可以继续在 =lib/misc.sh= 中添加以 =misc_= 开头的函数。使用统一前缀可以避免和其他插件或用户环境中的函数重名。
+
+建议将函数按职责拆分，例如：
+
+#+begin_src bash
+misc_init_options() {
+  # 初始化插件选项
+}
+
+misc_configure_copy_features() {
+  # 注册复制相关配置
+}
+
+misc_configure_window_features() {
+  # 注册窗口相关配置
+}
+#+end_src
+
+当 =lib/misc.sh= 变大时，可以继续拆分为多个文件，然后在 =misc.tmux= 中统一加载：
+
+#+begin_src bash
+source "${CURRENT_DIR}/lib/misc.sh"
+source "${CURRENT_DIR}/lib/copy.sh"
+source "${CURRENT_DIR}/lib/window.sh"
+#+end_src
+
+** 添加按键触发的运行时脚本
+
+如果逻辑需要在用户按键时执行，建议放到 =scripts/=：
+
+#+begin_src text
+scripts/
+└── some-command.sh
+#+end_src
+
+在 =lib/misc.sh= 中注册按键：
+
+#+begin_src bash
+misc_configure_example_key() {
+  tmux bind-key X run-shell \
+    "${CURRENT_DIR}/scripts/some-command.sh"
+}
+#+end_src
+
+如果脚本需要使用插件目录，应通过参数传递目录，或在注册命令时展开绝对路径。不要依赖用户当前所在目录。
+
+* tmux.app 的插件编写建议
+
+[[https://tmux.app/plugins/#write-heading][tmux.app：How to write your own tmux plugin]] 给出的核心约定与本项目的结构一致：TPM 插件是一个 Git 仓库，根目录至少有一个可执行的 =*.tmux= 文件。TPM 将这个文件当作程序执行，而不是当作 tmux 配置文件解析；因此文件需要使用 Bash 脚本语法，并通过 =tmux= 命令调用 tmux。
+
+** 入口文件
+
+入口文件应满足：
+
+- 位于插件仓库根目录。
+- 文件名以 =.tmux= 结尾。
+- 具有执行权限：=chmod u+x misc.tmux=。
+- 使用绝对路径定位插件自己的 =lib/= 和 =scripts/= 文件。
+- 每次配置重新加载时都可以安全地重复执行。
+
+本项目的入口文件采用以下模式：
+
+#+begin_src bash
+#!/usr/bin/env bash
+
+CURRENT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${CURRENT_DIR}/lib/misc.sh"
+
+main() {
+  misc_init_options
+  misc_configure_zv_copy_line
+}
+
+main "$@"
+#+end_src
+
+** 用户选项与默认值
+
+插件选项应该使用带有插件名前缀的 tmux user option，例如 =@misc-zv-copy-line-key=。读取选项时要始终提供默认值，避免用户没有配置选项时得到空值：
+
+#+begin_src bash
+key="$(tmux show-option -gqv @misc-key)"
+key="${key:-C-y}"
+#+end_src
+
+当前实现通过 =misc_set_default= 在插件加载时写入默认值，再使用 =tmux show-option -gv= 读取。这让用户可以在自己的 tmux 配置中覆盖默认值，同时避免插件静默覆盖已有配置。
+
+配置选项应放在 TPM 的 =run= 行之前：
+
+#+begin_src tmux
+set -g @plugin 'yourname/tmux-misc'
+set -g @misc-zv-copy-line-key C-y
+set -g @misc-zv-copy-line-delay 0.4
+run '~/.tmux/plugins/tpm/tpm'
+#+end_src
+
+TPM 的 =run= 行应位于配置文件末尾；放在它后面的插件选项要到下一次重新加载时才会生效。
+
+** 按键绑定冲突
+
+注册快捷键前应检查目标按键是否已经被用户或其他插件占用。tmux.app 建议使用：
+
+#+begin_src sh
+tmux list-keys -T prefix C-y
+#+end_src
+
+如果命令已经有输出，应考虑：
+
+- 换用其他默认按键；
+- 提供一个 =@misc-...-key= 选项允许用户修改；
+- 仅在按键没有绑定时注册默认绑定。
+
+当前 =zv-copy-line= 提供了 =@misc-zv-copy-line-key= 配置项，用户可以用它避开冲突。
+
+** 运行时脚本
+
+入口脚本适合注册配置和快捷键；快捷键触发的实际逻辑可以放在 =scripts/= 中，通过 =run-shell= 调用：
+
+#+begin_src bash
+tmux bind-key X run-shell \
+  "${CURRENT_DIR}/scripts/example.sh"
+#+end_src
+
+运行时脚本同样应使用插件目录的绝对路径，不应假定 tmux 当前工作目录就是插件目录。
+
+** 兼容性测试
+
+插件应记录所需的最低 tmux 版本，并在常见 tmux 版本上验证。tmux.app 的示例以 tmux 3.8 为测试环境；本项目当前也在 tmux 3.8 上开发。
+
+至少检查：
+
+#+begin_src sh
+bash -n misc.tmux lib/misc.sh
+git diff --check
+#+end_src
+
+然后在真实 tmux 环境中重新加载配置，确认：
+
+- 插件入口没有报错；
+- 快捷键绑定符合预期；
+- 用户自定义选项生效；
+- 重复执行插件不会产生错误或重复副作用。
+
+* 开发与检查
+
+入口脚本和函数库都是 Bash 脚本，提交前至少执行：
+
+#+begin_src sh
+bash -n misc.tmux lib/misc.sh
+git diff --check
+#+end_src
+
+TPM 的插件入口文件需要具有执行权限：
+
+#+begin_src sh
+chmod u+x misc.tmux
+#+end_src
+
+可以直接运行入口脚本测试插件注册过程：
+
+#+begin_src sh
+./misc.tmux
+#+end_src
+
+* 设计约定
+
+- =misc.tmux= 只负责入口、加载函数库和调用初始化函数。
+- 可复用的 Bash 函数放在 =lib/=。
+- 用户可覆盖的值使用 =@misc-...= tmux user option。
+- 按键触发的独立运行逻辑放在 =scripts/=。
+- 所有插件函数使用 =misc_= 前缀。
+- 配置函数应尽量可重复执行，以适应 TPM 重新加载插件的场景。
+- 顶层 =*.tmux= 文件必须是可执行的 Bash 入口，而不是直接写入的 tmux 配置片段。
+
+* 参考
+
+- [[https://github.com/tmux-plugins/tpm][TPM：Tmux Plugin Manager]]
+- [[https://github.com/tmux-plugins/tpm/blob/master/docs/how_to_create_plugin.md][TPM：How to create plugins]]
+- [[https://github.com/tmux-plugins/tmux-sensible/blob/master/sensible.tmux][tmux-sensible 的插件入口示例]]
+- [[https://tmux.app/plugins/#write-heading][tmux.app：How to write your own tmux plugin]]
