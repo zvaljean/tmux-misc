@@ -88,20 +88,21 @@ check_buffer_content() {
 }
 
 check_panes() {
-	local pane_list="$(tmux list-panes -s -t "$session_id" -F '#{pane_id}\t#{pane_current_command}' 2>&1)"
+	local pane_list
 
-	if -z $pane_list; then
+	# tmux keeps \t literal in -F output, so use an explicit delimiter here.
+	if ! pane_list="$(tmux list-panes -s -t "$session_id" -F '#{pane_id}|#{pane_current_command}' 2>&1)"; then
 		non_shell_panes=''
 		report_block 'failed to list panes' "$pane_list"
 		return 1
 	fi
 
 	non_shell_panes="$(
-		while IFS=$'\t' read -r pane_id current_command; do
+		while IFS='|' read -r pane_id current_command; do
 			if [[ ! "$current_command" =~ $shell_command_regex ]]; then
 				printf '%s (%s)\n' "$pane_id" "$current_command"
 			fi
-		done <<<"$pane_list"
+		done <<< "$pane_list"
 	)"
 
 	if [[ -n "$non_shell_panes" ]]; then

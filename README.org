@@ -209,7 +209,15 @@ set -g @misc-paste-buffer-log off
 
 关闭后，脚本仍然会阻止发送，但不会创建临时日志目录；阻止原因会直接显示在 tmux 状态栏中。
 
-广播脚本中的检查逻辑已经分别封装为函数：
+广播脚本中的检查逻辑已经分别封装为函数。注意，tmux 的 =-F= 格式输出不会把 =\\t= 自动转换为实际 Tab；脚本因此使用 =|= 作为 pane ID 和进程名之间的分隔符：
+
+#+begin_src sh
+tmux list-panes -s -F '#{pane_id}|#{pane_current_command}'
+#+end_src
+
+此前日志中的 =%1\\tzsh ()= 是脚本解析失败后的结果：tmux 实际输出的是 =%1\\tzsh=，括号由脚本在发现空的进程名时添加，并不是 tmux 原始输出。
+
+检查逻辑已经分别封装为函数：
 
 - =check_session=：获取当前 session；
 - =check_buffer_content=：读取 buffer 并检查高危命令；
