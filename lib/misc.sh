@@ -18,6 +18,7 @@ misc_init_options() {
 	#   set -g @misc-zv-copy-line-delay 0.4
 	misc_set_default @misc-zv-copy-line-key C-y
 	misc_set_default @misc-zv-copy-line-delay 0.4
+	misc_set_default @misc-paste-buffer-log on
 }
 
 misc_configure_zv_copy_line() {

@@ -182,6 +182,33 @@ bash zsh fish sh dash ksh mksh
 
 如果某个 pane 正在运行 =vim=、=nvim=、=less=、=top=、=python= 或其他非白名单程序，脚本会整体终止，不会出现部分 pane 已执行、部分 pane 未执行的情况。该检查判断的是当前前台进程，不是 shell prompt 的视觉内容，因此属于安全近似判断；使用自定义 shell 或 shell 包装程序时，需要相应扩展白名单。
 
+** 阻止日志
+
+广播脚本默认开启阻止日志。发生以下情况时，会在临时目录创建日志：
+
+- buffer 中检测到高危命令；
+- 当前 session 中存在非 shell pane。
+
+日志目录使用 =mktemp= 创建，并设置为只有当前用户可访问。日志内容包括时间、session ID、阻止原因、buffer 内容和非 shell pane 列表。阻止后，tmux 状态栏会显示日志文件路径，例如：
+
+#+begin_example
+paste-to-session: blocked; log: /tmp/tmux-misc-blocked.xxxxxx/blocked.log
+#+end_example
+
+日志开关使用 tmux user option，默认开启：
+
+#+begin_src tmux
+set -g @misc-paste-buffer-log on
+#+end_src
+
+如果 buffer 可能包含敏感信息，可以在 TPM 加载前关闭日志：
+
+#+begin_src tmux
+set -g @misc-paste-buffer-log off
+#+end_src
+
+关闭后，脚本仍然会阻止发送，但不会创建临时日志目录；阻止原因会直接显示在 tmux 状态栏中。
+
 * TPM 的插件加载机制
 
 ** TPM 如何加载插件
