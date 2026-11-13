@@ -19,6 +19,9 @@ misc_init_options() {
 	misc_set_default @misc-zv-copy-line-key C-y
 	misc_set_default @misc-zv-copy-line-delay 0.4
 	misc_set_default @misc-paste-buffer-log on
+
+	misc_set_default status-keys vi
+	misc_set_default mode-keys vi
 }
 
 misc_configure_zv_copy_line() {
@@ -46,8 +49,8 @@ misc_configure_synchronize_panes() {
 }
 
 misc_configure_paste_buffer_to_session_panes() {
-  tmux bind-key M-s run-shell \
-    "${CURRENT_DIR}/scripts/paste-buffer-to-session-panes.sh"
+	tmux bind-key M-s run-shell \
+		"${CURRENT_DIR}/scripts/paste-buffer-to-session-panes.sh"
 }
 
 # Add more plugin features as focused functions, then call them from main in
