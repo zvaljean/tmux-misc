@@ -209,6 +209,15 @@ set -g @misc-paste-buffer-log off
 
 关闭后，脚本仍然会阻止发送，但不会创建临时日志目录；阻止原因会直接显示在 tmux 状态栏中。
 
+广播脚本中的检查逻辑已经分别封装为函数：
+
+- =check_session=：获取当前 session；
+- =check_buffer_content=：读取 buffer 并检查高危命令；
+- =check_panes=：列出 panes 并检查前台进程是否属于 shell；
+- =paste_buffer_to_panes=：检查通过后执行实际粘贴。
+
+检查函数中的异常也会进入同一套阻止处理。例如无法读取 buffer、无法获取 session 或无法列出 panes 时，会记录 tmux 返回的错误内容；日志关闭时则直接显示在 tmux 状态栏。任何检查失败都会在发送前终止整个操作。
+
 * TPM 的插件加载机制
 
 ** TPM 如何加载插件
