@@ -28,9 +28,57 @@ tmux-misc/
 └── README.org
 #+end_example
 
-TPM 会执行插件根目录中具有执行权限的 =*.tmux= 文件，因此 =misc.tmux= 是插件的入口脚本。入口脚本负责加载函数库和注册 tmux 配置；需要在按键触发时单独运行的逻辑，可以放到 =scripts/= 中。
-
 * 安装
+
+** 使用独立的 demo tmux 环境
+
+可以使用独立 socket 和独立配置启动测试环境：
+
+#+begin_src sh
+tmux -L test -f /path/to/tmux-misc/demo/tmux.conf
+#+end_src
+
+其中 =-L test= 只隔离 tmux server 的 socket，不会自动改变插件目录。=demo/tmux.conf= 中通过下面的设置将 TPM 管理的插件放到本项目的 =demo/plugins/=：
+
+#+begin_src tmux
+set-environment -g TMUX_PLUGIN_MANAGER_PATH '/path/to/tmux-misc/demo/plugins/'
+#+end_src
+
+demo 版本的 TPM 还使用 =TMUX_CONF= 指定要扫描的插件配置文件：
+
+#+begin_src tmux
+set-environment -g TMUX_CONF '/path/to/tmux-misc/demo/tmux.conf'
+#+end_src
+
+这是 demo TPM 的适配项；正式使用的 TPM 默认仍按 =XDG_CONFIG_HOME= 和 =HOME= 查找配置文件。
+
+变量设置后，配置文件中的后续路径可以直接引用它们：
+
+#+begin_src tmux
+bind r source-file "#{TMUX_CONF}" \; display-message "configuration reloaded: #{TMUX_CONF}"
+run "$TMUX_PLUGIN_MANAGER_PATH/tpm/tpm"
+#+end_src
+
+这里的 =\;= 很重要：它将 =display-message= 作为快捷键执行的第二个 tmux 命令。
+如果写成普通的 =;=，它会在读取配置文件时立即执行，而不是在按下 =prefix + r= 时执行。
+demo 配置使用绝对路径，是为了避免 tmux 配置解析时对 =~= 和当前工作目录的处理差异。
+
+这样可以避免在 reload、TPM 启动和自动安装命令中重复写 demo 的绝对路径。变量初始化语句本身仍需要提供一次实际路径。
+
+如果不设置 =TMUX_PLUGIN_MANAGER_PATH=，TPM 会使用默认目录，通常是 =~/.tmux/plugins/=；这与 =-L test= 没有关系。
+
+进入测试 server 后，可以用下面的命令确认插件目录：
+
+#+begin_src sh
+tmux -L test show-environment -g TMUX_PLUGIN_MANAGER_PATH
+tmux -L test show-options -g @plugin
+#+end_src
+
+然后按测试 server 的 prefix + =I= 安装插件。测试 server 的停止方式是：
+
+#+begin_src sh
+tmux -L test kill-server
+#+end_src
 
 ** 安装 TPM
 
@@ -69,6 +117,867 @@ tmux source-file ~/.config/tmux/tmux.conf
 #+end_src
 
 实际路径以本机的 tmux 配置位置为准。
+
+* tmux Formats
+
+tmux Formats 是 tmux 的运行时字符串模板机制，用于在状态栏、窗口标题、命令参数和脚本输出中读取当前 session、window、pane、client 等上下文信息。官方手册：[[https://man.openbsd.org/man1/tmux.1#FORMATS][tmux FORMATS]]。
+
+** 基本语法
+
+格式变量使用 =#{变量名}=：
+
+#+begin_src sh
+tmux display-message -p '#{session_name}:#{window_name}.#{pane_index}'
+#+end_src
+
+常见变量：
+
+| 变量 | 含义 |
+|------+------|
+| =#{session_name}= | 当前 session 名称 |
+| =#{session_id}= | session ID，例如 =$0= |
+| =#{window_index}= | window 索引 |
+| =#{window_name}= | window 名称 |
+| =#{pane_id}= | pane ID，例如 =%1= |
+| =#{pane_index}= | pane 索引 |
+| =#{pane_current_command}= | 当前 pane 中的命令 |
+| =#{pane_current_path}= | 当前 pane 路径 |
+| =#{pane_tty}= | 当前 pane 的 tty |
+| =#{host}= | 主机名 |
+| =#{user}= | 当前用户 |
+| =#{version}= | tmux 版本 |
+| =#{client_prefix}= | 当前 client 是否处于 prefix 状态 |
+| =#{mouse}= | mouse 是否启用 |
+| =#{pane_synchronized}= | 当前 pane 是否处于同步状态 |
+
+例如：
+
+#+begin_src tmux
+set -g pane-border-format " #P: #{pane_current_command} "
+set -g status-left "#{session_name}:#{window_index}.#{pane_index}"
+#+end_src
+
+** tmux 环境变量
+
+tmux 的全局环境变量也可以使用 Formats 读取：
+
+#+begin_src tmux
+set-environment -g TMUX_CONF '/path/to/tmux-misc/demo/tmux.conf'
+display-message "config: #{TMUX_CONF}"
+#+end_src
+
+在 tmux 命令中推荐用 =#{TMUX_CONF}= 引用 tmux server 环境变量：
+
+#+begin_src tmux
+bind r source-file "#{TMUX_CONF}" \; \\
+  display-message "configuration reloaded: #{TMUX_CONF}"
+#+end_src
+
+=$TMUX_CONF= 是命令解析阶段的环境变量替换，而 =#{TMUX_CONF}= 是 tmux Formats。配置文件中的命令可能在不同阶段解析，因此引用 tmux server 环境变量时，使用 =#{...}= 更明确。
+
+** 条件表达式
+
+条件格式的语法是：
+
+#+begin_example
+#{?条件,条件成立时的文本,条件不成立时的文本}
+#+end_example
+
+例如：
+
+#+begin_src tmux
+set -g status-right "#{?client_prefix,⌨ ,}#{?pane_synchronized,⚏ ,}%H:%M"
+#+end_src
+
+含义是：按下 prefix 时显示键盘图标；pane 同步时显示同步图标；最后显示时间。
+
+条件可以嵌套：
+
+#+begin_src tmux
+#{?pane_in_mode,copy-mode,#{pane_current_command}}
+#+end_src
+
+当前处于 copy mode 时显示 =copy-mode=，否则显示当前 pane 命令。
+
+** 比较和逻辑运算
+
+常用比较格式：
+
+#+begin_example
+#{==:左值,右值}   相等
+#{!=:左值,右值}   不相等
+#{>:左值,右值}    大于
+#{<:左值,右值}    小于
+#{>=:左值,右值}   大于等于
+#{<=:左值,右值}   小于等于
+#+end_example
+
+例如判断当前 pane 是否运行 vim：
+
+#+begin_src tmux
+#{?#{==:#{pane_current_command},vim},VIM,OTHER}
+#+end_src
+
+逻辑运算：
+
+#+begin_example
+#{&&:条件1,条件2}  与
+#{||:条件1,条件2}  或
+#{!:条件}          非
+#+end_example
+
+例如：
+
+#+begin_src tmux
+#{?#{&&:#{pane_in_mode},#{==:#{pane_mode},copy-mode}},COPY,}
+#+end_src
+
+** 截断、取值和转义
+
+Formats 支持对结果进行修饰：
+
+#+begin_example
+#{=10:pane_current_command}  最多显示 10 个字符
+#{b:pane_current_path}       取路径的 basename
+#{d:pane_current_path}       取路径的 dirname
+#{q:变量}                    对结果进行安全转义
+#+end_example
+
+具体修饰符随 tmux 版本可能增加，遇到不确定的格式可以先用 =display-message -p= 单独验证。
+
+** =#{...}=、=#(...)= 和时间格式
+
+=#{...}= 由 tmux 自己展开，适合读取 tmux 内置状态：
+
+#+begin_src tmux
+#{session_name}
+#{pane_current_command}
+#{client_prefix}
+#+end_src
+
+=#(...)= 会启动外部 shell 命令，适合获取 tmux 没有提供的信息：
+
+#+begin_src tmux
+set -g status-right "#(whoami) | %H:%M"
+#+end_src
+
+但 =#(...)= 会产生外部进程，状态栏频繁刷新时应注意性能。
+
+时间格式使用 =%=：
+
+#+begin_src tmux
+set -g status-right "#{session_name} | %H:%M %d %b"
+#+end_src
+
+其中 =#{session_name}= 是 tmux Format，=%H:%M %d %b= 是时间格式。
+
+** 嵌套解析和命令绑定
+
+某些命令的参数会再次被解析，例如 =if-shell=、=run-shell= 和 =bind-key=。因此格式可以嵌套：
+
+#+begin_src tmux
+if-shell -F "#{==:#{pane_current_command},vim}" \\
+  "display-message 'vim'" \\
+  "display-message 'other'"
+#+end_src
+
+绑定多个 tmux 命令时，命令之间的分号必须转义：
+
+#+begin_src tmux
+bind-key r source-file "#{TMUX_CONF}" \; \\
+  display-message "configuration reloaded"
+#+end_src
+
+普通的 =;= 会在读取配置时结束当前命令并开始下一个命令；=\;= 才会把后面的命令保留到快捷键触发时执行。
+
+** 调试 Formats
+
+使用 =display-message -p= 查看展开后的结果：
+
+#+begin_src sh
+tmux display-message -p '#{session_name}:#{window_name}.#{pane_index}'
+tmux display-message -p 'pane=#{pane_id} command=#{pane_current_command}'
+tmux display-message -p '#{TMUX_CONF}'
+#+end_src
+
+查看快捷键最终保存的命令：
+
+#+begin_src sh
+tmux list-keys -T prefix | grep ' r '
+#+end_src
+
+如果输出中出现：
+
+#+begin_example
+source-file ''
+#+end_example
+
+说明变量在绑定创建时已经被展开为空。此时应检查环境变量的设置顺序，并优先使用 =#{TMUX_CONF}= 这种 Formats 写法。
+
+* Pane 相关变量与配置
+
+本节根据 [[https://man.openbsd.org/man1/tmux.1#FORMATS][tmux manual 的 FORMATS]] 和 pane/window options 整理。
+
+tmux 中 pane 相关内容分为两类：
+
+1. =#{pane_*}=：读取 pane 当前状态的 Format 变量。
+2. =pane-*=、=window-*=：通过 =set-option= 或 =set-window-option= 修改的配置项。
+
+** Pane 身份和状态变量
+
+| Format | 用途 |
+|--------+------|
+| =#{pane_id}= | pane 唯一 ID，例如 =%1= |
+| =#{pane_index}= | pane 在当前 window 中的索引 |
+| =#{pane_active}= | 当前 pane 是否为活动 pane |
+| =#{pane_last}= | 是否为上一个活动 pane |
+| =#{pane_marked}= | 当前 pane 是否被标记 |
+| =#{pane_marked_set}= | 当前 window 是否存在 marked pane |
+| =#{pane_floating_flag}= | 是否为 floating pane |
+| =#{pane_modal_flag}= | 是否为 modal pane |
+| =#{pane_zoomed_flag}= | pane 是否处于 zoom 状态 |
+| =#{pane_flags}= | pane 标志信息 |
+
+#+begin_src sh
+tmux list-panes -a -F \
+  '#{session_name}:#{window_index}.#{pane_index} #{pane_id} active=#{pane_active} zoom=#{pane_zoomed_flag}'
+#+end_src
+
+** 运行程序、进程和路径
+
+| Format | 用途 |
+|--------+------|
+| =#{pane_current_command}= | 当前 pane 中运行的命令 |
+| =#{pane_current_path}= | 当前 pane 当前路径 |
+| =#{pane_path}= | pane 路径，可由应用程序设置 |
+| =#{pane_pid}= | pane 中第一个进程的 PID |
+| =#{pane_tty}= | pane 使用的伪终端 |
+| =#{pane_title}= | pane 标题 |
+| =#{pane_start_command}= | 创建 pane 时使用的命令 |
+| =#{pane_start_command_list}= | 创建 pane 时使用的命令列表 |
+| =#{pane_start_path}= | 创建 pane 时的初始路径 |
+
+#+begin_src sh
+tmux list-panes -a -F \
+  '#{pane_id} pid=#{pane_pid} tty=#{pane_tty} command=#{pane_current_command} path=#{pane_current_path}'
+#+end_src
+
+** 尺寸、位置和 mode 状态
+
+| Format | 用途 |
+|--------+------|
+| =#{pane_width}= / =#{pane_height}= | pane 宽度和高度 |
+| =#{pane_left}= / =#{pane_right}= | pane 左、右边界 |
+| =#{pane_top}= / =#{pane_bottom}= | pane 上、下边界 |
+| =#{pane_x}= / =#{pane_y}= / =#{pane_z}= | pane 坐标和 Z 顺序 |
+| =#{pane_unzoomed_width}= / =#{pane_unzoomed_height}= | 未 zoom 时的尺寸 |
+| =#{pane_at_left}= / =#{pane_at_right}= | 是否位于最左或最右 |
+| =#{pane_at_top}= / =#{pane_at_bottom}= | 是否位于最上或最下 |
+| =#{pane_in_mode}= | 是否处于某种 mode |
+| =#{pane_mode}= | 当前 mode 名称，例如 =copy-mode= |
+| =#{pane_key_mode}= | 当前 pane 的扩展按键模式 |
+| =#{pane_input_off}= | 是否禁止向 pane 输入 |
+
+#+begin_src sh
+tmux display-message -p '#{pane_in_mode} #{pane_mode}'
+#+end_src
+
+在主题中根据 mode 改变活动边框颜色：
+
+#+begin_src tmux
+set-option -g pane-active-border-style \
+  "fg=#{?pane_in_mode,#{@zv-color-yellow},#{@zv-color-light-blue}}"
+#+end_src
+
+=pane_in_mode= 适合做真假判断，=pane_mode= 用于获取具体 mode 名称。
+
+** Copy mode 和选择状态
+
+| Format | 用途 |
+|--------+------|
+| =#{pane_search_string}= | copy mode 最近使用的搜索字符串 |
+| =#{selection_present}= | 是否存在选区 |
+| =#{selection_active}= | 选区是否处于活动状态 |
+| =#{selection_mode}= | 当前选区模式 |
+| =#{selection_start_x}= / =#{selection_start_y}= | 选区起点 |
+| =#{selection_end_x}= / =#{selection_end_y}= | 选区终点 |
+| =#{scroll_position}= | copy mode 当前滚动位置 |
+| =#{rectangle_toggle}= | 是否开启矩形选择 |
+| =#{pane_unseen_changes}= | mode 中是否有未查看变化 |
+
+** 同步、pipe 和退出状态
+
+| Format | 用途 |
+|--------+------|
+| =#{pane_synchronized}= | pane 是否处于同步输入状态 |
+| =#{pane_pipe}= | pane 是否正在 pipe |
+| =#{pane_pipe_pid}= | pipe 进程 PID |
+| =#{pane_output_generation}= | pane 输出代数 |
+| =#{pane_last_output_time}= | pane 最近一次输出时间 |
+| =#{pane_dead}= | pane 中的进程是否已经退出 |
+| =#{pane_dead_status}= | 进程退出状态码 |
+| =#{pane_dead_signal}= | 导致进程退出的信号 |
+| =#{pane_dead_time}= | 进程退出时间 |
+
+#+begin_src tmux
+set-option -g status-right \
+  "#{?pane_synchronized,⚏ synchronized ,}%H:%M"
+
+set-option -g remain-on-exit on
+set-option -g pane-border-format \
+  " #P #{pane_current_command}#{?pane_dead, [dead],} "
+#+end_src
+
+** OSC 133 和程序状态
+
+如果 shell 或应用程序支持 OSC 133，tmux 可以提供命令状态：
+
+| Format | 用途 |
+|--------+------|
+| =#{pane_command_line}= | 当前或最近一次命令行 |
+| =#{pane_command_running}= | 是否有命令正在运行 |
+| =#{pane_command_status}= | 最近命令退出状态 |
+| =#{pane_command_start_time}= | 最近命令开始时间 |
+| =#{pane_command_end_time}= | 最近命令结束时间 |
+| =#{pane_command_duration}= | 命令运行时长，单位为秒 |
+| =#{pane_last_prompt_time}= | 最近一次 shell prompt 开始时间 |
+| =#{pane_program_name}= | 程序名称 |
+| =#{pane_program_message}= | 程序消息 |
+| =#{pane_program_state}= | =idle=、=working=、=done=、=blocked= 或 =error= |
+| =#{pane_pb_state}= | 进度条状态 |
+| =#{pane_pb_progress}= | 进度百分比 |
+
+#+begin_src tmux
+set-option -g pane-border-format \
+  " #P #{?pane_command_running,running,idle} #{pane_command_duration}s "
+#+end_src
+
+这些变量依赖应用程序发送对应的 OSC 控制序列，未支持时可能为空或不更新。
+
+** Pane 外观配置项
+
+#+begin_src tmux
+set-window-option -g pane-base-index 1
+set-window-option -g pane-border-style "fg=#{@zv-color-gray},bg=default"
+set-option -g pane-active-border-style "fg=#{@zv-color-light-blue},bg=default"
+set-option -g pane-border-status top
+set-option -g pane-border-format " #P: #{pane_current_command} "
+set-window-option -g pane-border-lines rounded
+set-window-option -g pane-border-indicators arrows
+#+end_src
+
+=pane-border-lines= 可用值：=single=、=double=、=heavy=、=rounded=、=simple=、=number=、=spaces=、=none=。
+
+=pane-border-indicators= 可用值：=off=、=colour=、=arrows=、=both=。
+
+可使用的 =pane-border-status= 值：=off=、=top=、=bottom=、=top-floating=、=bottom-floating=。
+
+** Pane 滚动条
+
+#+begin_src tmux
+set-window-option -g pane-scrollbars modal
+set-window-option -g pane-scrollbars-position right
+set-window-option -g pane-scrollbars-style \
+  "fg=#{@zv-color-light-blue},bg=#{@zv-color-dark-gray},width=1,pad=0"
+set-window-option -g pane-scrollbars-timeout 1000
+#+end_src
+
+=pane-scrollbars= 可用值：=off=、=modal=、=on=、=auto-hide=。
+
+其中 =modal= 只在 copy mode 或 view mode 中显示，=auto-hide= 会在不使用时自动隐藏。
+
+** Pane 状态线和 panes mode
+
+#+begin_src tmux
+set-window-option -g pane-status-style \
+  "fg=#{@zv-color-light-gray},bg=#{@zv-color-dark-gray}"
+set-window-option -g pane-status-current-style \
+  "fg=#{@zv-color-white},bg=#{@zv-color-light-blue},bold"
+set-option -g display-panes-colour "#{@zv-color-light-gray}"
+set-option -g display-panes-active-colour "#{@zv-color-yellow}"
+set-option -g display-panes-format "#{pane_index}:#{pane_current_command}"
+set-option -g display-panes-time 1000
+#+end_src
+
+按下 =prefix + q= 时，=display-panes-format= 控制 pane 编号提示中的文字。
+
+** 创建 Pane 的常用参数
+
+#+begin_src tmux
+split-window -h -c "#{pane_current_path}" -l 40%
+split-window -v -c /tmp -d
+split-window -h -T logs
+#+end_src
+
+| 参数 | 用途 |
+|------+------|
+| =-h= / =-v= | 水平或垂直分割 |
+| =-c path= | 指定新 pane 工作目录 |
+| =-l size= | 指定 pane 大小 |
+| =-p percentage= | 按百分比指定大小 |
+| =-d= | 创建后不切换到新 pane |
+| =-T title= | 指定 pane 标题 |
+| =-s style= | 指定 pane 内容样式 |
+| =-S style= | 指定活动边框样式 |
+| =-R style= | 指定非活动边框样式 |
+| =-Z= | 创建或保持 zoom 状态 |
+
+** 查询 Pane 信息
+
+#+begin_src sh
+tmux list-panes -a -F \
+  '#{session_name}:#{window_index}.#{pane_index} #{pane_id} #{pane_current_command}'
+
+session_id=$(tmux display-message -p '#{session_id}')
+tmux list-panes -s -t "$session_id" -F \
+  '#{pane_id}|#{pane_current_command}|#{pane_current_path}'
+
+tmux display-message -p \
+  'id=#{pane_id} mode=#{pane_mode} in_mode=#{pane_in_mode} sync=#{pane_synchronized} dead=#{pane_dead}'
+
+tmux show-window-options -g | grep '^pane-'
+tmux show-options -g | grep '^display-panes'
+#+end_src
+
+* Window 相关变量与配置
+
+本节根据 [[https://man.openbsd.org/man1/tmux.1#FORMATS][tmux manual 的 FORMATS]] 和 window options 整理。Window 是 pane 的容器；一个 window 可以包含多个 pane，并且可以链接到多个 session。
+
+** Window 身份和状态变量
+
+| Format               | 用途                                          |
+|----------------------+-----------------------------------------------|
+| =#{window_id}=         | window 唯一 ID，例如 =@1=                       |
+| =#{window_index}=      | window 在当前 session 中的索引                |
+| =#{window_name}=       | window 名称                                   |
+| =#{window_active}=     | window 是否为当前活动 window                  |
+| =#{window_last_flag}=  | 是否为上一个使用的 window                     |
+| =#{window_flags}=      | window 标志，包含活动、最后使用、活动提醒等信息 |
+| =#{window_raw_flags}=  | 未转义的 window 标志                          |
+| =#{window_start_flag}= | 是否为索引最小的 window                       |
+| =#{window_end_flag}=   | 是否为索引最大的 window                       |
+| =#{window_format}=     | 当前格式是否用于 window                       |
+| =#{window_panes}=      | window 中 pane 的数量                         |
+
+#+begin_src sh
+tmux list-windows -a -F \
+  '#{session_name}:#{window_index} id=#{window_id} name=#{window_name} panes=#{window_panes} flags=#{window_flags}'
+#+end_src
+
+** Window 活动和提醒状态
+
+| Format                         | 用途                                        |
+|--------------------------------+---------------------------------------------|
+| =#{window_activity}=             | window 最近一次活动的时间                   |
+| =#{window_activity_flag}=        | 是否有 activity 提醒                        |
+| =#{window_bell_flag}=            | 是否有 bell 提醒                            |
+| =#{window_silence_flag}=         | 是否有 silence 提醒                         |
+| =#{window_active_clients}=       | 正在查看该 window 的 client 数量            |
+| =#{window_active_clients_list}=  | 正在查看该 window 的 client 列表            |
+| =#{window_active_sessions}=      | 将该 window 作为活动 window 的 session 数量 |
+| =#{window_active_sessions_list}= | 活动 session 列表                           |
+
+窗口列表中显示提醒：
+
+#+begin_src tmux
+set-window-option -g window-status-format \
+  '#I:#W#{?window_activity_flag,*,}#{?window_bell_flag,!,}#{?window_silence_flag,~,}'
+#+end_src
+
+提醒监控由以下 window 选项控制：
+
+#+begin_src tmux
+set-window-option -g monitor-activity on
+set-window-option -g monitor-bell on
+set-window-option -g monitor-silence 30
+#+end_src
+
+** Window 尺寸、布局和位置
+
+| Format                                           | 用途                                |
+|--------------------------------------------------+-------------------------------------|
+| =#{window_width}= / =#{window_height}=               | window 宽度和高度                   |
+| =#{window_layout}=                                 | 忽略 zoom pane 的布局描述           |
+| =#{window_visible_layout}=                         | 考虑 zoom pane 后的可见布局描述      |
+| =#{window_offset_x}= / =#{window_offset_y}=          | window 大于 client 时的偏移量       |
+| =#{window_bigger}=                                 | window 是否大于当前 client          |
+| =#{window_zoomed_flag}=                            | window 是否处于 zoom 状态           |
+| =#{window_manual_width}= / =#{window_manual_height}= | 手动设置的 window 尺寸              |
+| =#{window_stack_index}=                            | window 在 session 最近使用栈中的索引 |
+
+#+begin_src sh
+tmux list-windows -F \
+  '#{window_index}:#{window_name} #{window_width}x#{window_height} panes=#{window_panes} zoom=#{window_zoomed_flag} layout=#{window_visible_layout}'
+#+end_src
+
+显示当前 window 的布局：
+
+#+begin_src sh
+tmux display-message -p '#{window_layout}'
+tmux display-message -p '#{window_visible_layout}'
+#+end_src
+
+** Window 链接和 marked pane
+
+| Format                         | 用途                           |
+|--------------------------------+--------------------------------|
+| =#{window_linked}=               | window 是否被多个 session 链接 |
+| =#{window_linked_sessions}=      | 链接该 window 的 session 数量  |
+| =#{window_linked_sessions_list}= | 链接该 window 的 session 列表  |
+| =#{window_marked_flag}=          | window 是否包含 marked pane    |
+| =#{window_modal_pane}=           | window 中的 modal pane         |
+
+示例：
+
+#+begin_src sh
+tmux list-windows -a -F \
+  '#{session_name}:#{window_index} linked=#{window_linked} sessions=#{window_linked_sessions} marked=#{window_marked_flag}'
+#+end_src
+
+** Window 状态栏配置
+
+这些选项决定 window 在 tmux status line 的 window list 中如何显示。官方手册中，普通 window 使用 =window-status-format=，当前 window 使用 =window-status-current-format=。参见 [[https://man.openbsd.org/man1/tmux.1#FORMATS][tmux FORMATS]]。
+
+#+begin_src tmux
+set-window-option -g window-status-style \
+  "fg=#{@zv-color-light-gray},bg=#{@zv-color-dark-gray},none"
+set-window-option -g window-status-current-style \
+  "fg=#{@zv-color-dark-gray},bg=#{@zv-color-light-blue},bold"
+set-window-option -g window-status-format \
+  '#I #W#{?window_activity_flag,*,}#{?window_bell_flag,!,}'
+set-window-option -g window-status-current-format \
+  '#I #W#{?window_activity_flag,*,}#{?window_bell_flag,!,}'
+set-window-option -g window-status-activity-style \
+  "fg=#{@zv-color-yellow},bg=default,underscore"
+set-window-option -g window-status-bell-style \
+  "fg=#{@zv-color-red},bg=default,blink,bold"
+set-window-option -g window-status-last-style \
+  "fg=#{@zv-color-light-blue},bg=#{@zv-color-gray},none"
+set-window-option -g window-status-separator ' | '
+#+end_src
+
+相关配置项：
+
+| 选项                              | 用途                                |
+|-----------------------------------+-------------------------------------|
+| =window-status-style=               | 普通 window 的状态栏样式            |
+| =window-status-current-style=       | 当前 window 的状态栏样式            |
+| =window-status-format=              | 普通 window 的显示格式              |
+| =window-status-current-format=      | 当前 window 的显示格式              |
+| =window-status-activity-style=      | activity 提醒样式                   |
+| =window-status-bell-style=          | bell 提醒样式                       |
+| =window-status-last-style=          | 上一个 window 的样式                |
+| =window-status-separator=           | window 之间的分隔符                 |
+| =window-pane-status-format=         | window pane list 中 pane 的显示格式 |
+| =window-pane-current-status-format= | 当前 window 中活动 pane 的显示格式   |
+
+** Window 尺寸和布局选项
+
+#+begin_src tmux
+# largest、smallest、manual 或 latest
+set-window-option -g window-size latest
+
+# 主 pane 尺寸，仅对 main-* 布局有效
+set-window-option -g main-pane-height 60%
+set-window-option -g main-pane-width 60%
+
+# 其他 pane 的尺寸，仅对 main-* 布局有效
+set-window-option -g other-pane-height 10
+set-window-option -g other-pane-width 30
+
+# tiled 布局最多使用的列数；0 表示不限制
+set-window-option -g tiled-layout-max-columns 0
+#+end_src
+
+=window-size= 的含义：
+
+- =largest=：使用包含该 window 的最大 attached session 尺寸；
+- =smallest=：使用最小 attached session 尺寸；
+- =manual=：使用 =default-size=，并手动调整 window；
+- =latest=：使用最近活动 client 的尺寸。
+
+窗口自动调整还会受到 =aggressive-resize= 影响：
+
+#+begin_src tmux
+set-option -g aggressive-resize on
+#+end_src
+
+** Window 外观和 pane 默认行为
+
+#+begin_src tmux
+# window 中 pane 内容的默认样式
+set-window-option -g window-style 'fg=default,bg=default'
+
+# 活动 pane 内容的默认样式
+set-window-option -g window-active-style \
+  'fg=default,bg=#{@zv-color-gray}'
+
+# 新 window 默认使用的命令和目录
+set-window-option -g window-default-command '${SHELL}'
+set-window-option -g window-default-path '#{pane_current_path}'
+
+# 允许应用程序通过 escape sequence 修改 window 名称和 pane 标题
+set-window-option -g allow-rename on
+set-window-option -g allow-set-title on
+#+end_src
+
+** 创建、切换和管理 Window
+
+#+begin_src tmux
+new-window -n editor -c "#{pane_current_path}"
+new-window -d -n logs
+rename-window editor
+select-window -t :2
+next-window
+previous-window
+last-window
+select-layout tiled
+resize-window -A
+#+end_src
+
+常用命令：
+
+| 命令 | 用途 |
+|------+------|
+| =new-window= | 创建 window |
+| =rename-window= | 重命名 window |
+| =select-window= | 切换 window |
+| =next-window= / =previous-window= | 切换到前后 window |
+| =last-window= | 切换到上一个 window |
+| =link-window= | 将 window 链接到另一个 session |
+| =unlink-window= | 从 session 中取消链接 |
+| =break-pane= | 将 pane 拆成独立 window |
+| =join-pane= | 将 pane 合并到目标 window |
+| =select-layout= | 选择 window 布局 |
+| =resize-window= | 调整 window 尺寸 |
+
+** 查询 Window 信息
+
+#+begin_src sh
+# 当前 session 的所有 window
+tmux list-windows -F \
+  '#{window_index}|#{window_id}|#{window_name}|#{window_panes}|#{window_layout}'
+
+# 所有 session 的 window
+tmux list-windows -a -F \
+  '#{session_name}:#{window_index} #{window_name} #{window_flags}'
+
+# 当前 window 的关键状态
+tmux display-message -p \
+  'id=#{window_id} name=#{window_name} active=#{window_active} panes=#{window_panes} zoom=#{window_zoomed_flag}'
+
+# 查看 window 相关选项
+tmux show-window-options -g | grep '^window-'
+#+end_src
+
+* Status line 相关参数
+
+本节根据 [[https://man.openbsd.org/man1/tmux.1#FORMATS][tmux manual 的 status line、FORMATS 和 STYLES 说明]]整理。
+
+tmux status line 默认由三部分组成：左侧 status、中央 window list、右侧 status。左侧和右侧可以放置 Formats、时间格式和 =#(...)= 外部命令；中央 window list 由 =window-status-*= 选项控制。
+
+** 总体显示参数
+
+| 参数            | 作用                                             | 示例                                      |
+|-----------------+--------------------------------------------------+-------------------------------------------|
+| =status=          | 显示或关闭 status line，也可设置行数              | =set-option -g status on=                   |
+| =status-position= | status line 位于顶部或底部                       | =set-option -g status-position top=         |
+| =status-format[]= | 自定义每一行 status line 的完整格式               | =set-option -g status-format[1] ...=        |
+| =status-interval= | status line 定时刷新间隔，单位秒；=0= 关闭定时刷新 | =set-option -g status-interval 5=           |
+| =status-justify=  | window list 的对齐方式                           | =left=、=centre=、=right=、=absolute-centre= |
+| =status-keys=     | status line 命令行使用 vi 或 emacs 按键          | =set-option -g status-keys vi=              |
+
+#+begin_src tmux
+set-option -g status on
+set-option -g status-position bottom
+set-option -g status-interval 5
+set-option -g status-justify centre
+set-option -g status-keys vi
+#+end_src
+
+=status= 的值可以是 =off=、=on= 或 =2= 到 =5=，用于关闭 status line 或指定行数。
+
+** 左侧 status
+
+| 参数 | 作用 |
+|------+------|
+| =status-left= | 左侧内容，支持 Formats、strftime 时间格式和 =#(...)= |
+| =status-left-length= | 左侧内容的最大长度 |
+| =status-left-style= | 左侧内容的样式 |
+
+#+begin_src tmux
+set-option -g status-left-length 100
+set-option -g status-left-style \
+  "fg=#{@zv-color-white},bg=#{@zv-color-dark-gray},bold"
+set-option -g status-left \
+  " #[fg=#{@zv-color-light-blue}]#S #[default]| #{window_index}:#{window_name} "
+#+end_src
+
+常用变量：
+
+#+begin_src tmux
+#{session_name}
+#{window_index}
+#{window_name}
+#{pane_current_path}
+%H:%M
+#+end_src
+
+注意：status line 会经过 strftime 处理，因此需要在其他格式层中传递百分号时，可能需要使用 =%%=。
+
+** 右侧 status
+
+| 参数 | 作用 |
+|------+------|
+| =status-right= | 右侧内容 |
+| =status-right-length= | 右侧内容的最大长度 |
+| =status-right-style= | 右侧内容的样式 |
+
+#+begin_src tmux
+set-option -g status-right-length 150
+set-option -g status-right-style \
+  "fg=#{@zv-color-light-gray},bg=#{@zv-color-dark-gray}"
+set-option -g status-right \
+  "#{?client_prefix,⌨ ,}#{?pane_synchronized,⚏ ,} %H:%M %d %b | #{user}@#{host} "
+#+end_src
+
+使用外部命令：
+
+#+begin_src tmux
+set-option -g status-right "load: #(uptime | sed 's/.*load averages: //') | %H:%M"
+#+end_src
+
+=#(...)= 的结果由 tmux 异步更新；tmux 在命令完成前可能使用上一次结果，或者显示占位内容。
+
+** Status line 样式
+
+| 参数 | 作用 |
+|------+------|
+| =status-style= | 整个 status line 的默认样式 |
+| =status-left-style= | 左侧区域样式 |
+| =status-right-style= | 右侧区域样式 |
+| =window-status-style= | 普通 window 项样式 |
+| =window-status-current-style= | 当前 window 项样式 |
+| =window-status-activity-style= | activity 提醒样式 |
+| =window-status-bell-style= | bell 提醒样式 |
+| =window-status-last-style= | 上一个 window 项样式 |
+
+#+begin_src tmux
+set-option -g status-style \
+  "fg=#{@zv-color-light-gray},bg=#{@zv-color-dark-gray},none"
+set-window-option -g window-status-style \
+  "fg=#{@zv-color-light-gray},bg=#{@zv-color-dark-gray},none"
+set-window-option -g window-status-current-style \
+  "fg=#{@zv-color-dark-gray},bg=#{@zv-color-light-blue},bold"
+#+end_src
+
+也可以在字符串中嵌入局部样式：
+
+#+begin_src tmux
+set-option -g status-left \
+  "#[fg=#{@zv-color-yellow},bold]#S#[default] | %H:%M"
+#+end_src
+
+** Window list
+
+| 参数 | 作用 |
+|------+------|
+| =window-status-format= | 普通 window 的显示格式 |
+| =window-status-current-format= | 当前 window 的显示格式 |
+| =window-status-separator= | window 之间的分隔符 |
+| =window-status-activity-style= | 有 activity 时的样式 |
+| =window-status-bell-style= | 有 bell 时的样式 |
+| =window-status-last-style= | 上一个 window 的样式 |
+| =window-pane-status-format= | window pane list 中 pane 的显示格式 |
+| =window-pane-current-status-format= | 当前 window 中活动 pane 的显示格式 |
+
+#+begin_src tmux
+set-window-option -g window-status-format \
+  '#I #W#{?window_activity_flag,*,}#{?window_bell_flag,!,}#{?window_zoomed_flag,Z,}'
+set-window-option -g window-status-current-format \
+  '#I #W#{?window_activity_flag,*,}#{?window_bell_flag,!,}#{?window_zoomed_flag,Z,}'
+set-window-option -g window-status-separator ' | '
+#+end_src
+
+tmux 内置的 window 标志通常包括：
+
+| 标志 | 含义 |
+|------+------|
+| =*= | 当前 window |
+| =-= | 上一个使用的 window |
+| =#= | 检测到 activity |
+| =!= | 检测到 bell |
+| =~= | 在 silence interval 内没有输出 |
+| =M= | window 包含 marked pane |
+| =Z= | 活动 pane 处于 zoom 状态 |
+
+提醒监控：
+
+#+begin_src tmux
+set-window-option -g monitor-activity on
+set-window-option -g monitor-bell on
+set-window-option -g monitor-silence 30
+set-option -g visual-activity both
+set-option -g visual-bell both
+set-option -g visual-silence both
+#+end_src
+
+** 多行 Status line
+
+tmux 3.8 及更高版本可以使用 =status-format[]= 配置多行 status line：
+
+#+begin_src tmux
+set-option -g status 2
+set-option -g status-format[1] \
+  "#[align=left] #S #[align=centre]#{W:#{E:window-status-format} }#[align=right] %H:%M "
+set-option -g status-format[2] \
+  "#[align=left] #{pane_current_path} #[align=right] #{pane_current_command} "
+#+end_src
+
+如果只想在默认 status line 上追加内容，可以先保存默认格式，再使用 =#{E:...}= 展开：
+
+#+begin_src tmux
+set-option -g status 2
+set-option -gu status-format
+set-option -gF @old-status-format1 "#{status-format[1]}"
+set-option -g status-format[1] \
+  "#{E:@old-status-format1}#[align=right]#{pane_current_path}"
+#+end_src
+
+** Side status line
+
+支持 side status line 的 tmux 版本可以使用：
+
+| 参数 | 作用 |
+|------+------|
+| =side-status= | 显示侧边 status line |
+| =side-status-format= | 侧边 status line 内容 |
+| =side-status-style= | 侧边 status line 样式 |
+| =side-status-width= | 侧边 status line 宽度 |
+
+#+begin_src tmux
+set-option -g side-status left
+set-option -g side-status-width 20
+set-option -g side-status-style \
+  "fg=#{@zv-color-white},bg=#{@zv-color-dark-gray}"
+set-option -g side-status-format '#S\n#{window_name}\n%H:%M'
+#+end_src
+
+如果本机 tmux 不支持这些选项，加载配置时会出现 unknown option；可以用下面命令确认：
+
+#+begin_src sh
+tmux show-options -g | grep '^side-status'
+#+end_src
+
+** 查询 Status line 配置
+
+#+begin_src sh
+tmux show-options -g | grep -E '^(status|side-status)'
+tmux show-window-options -g | grep -E '^window-status'
+tmux display-message -p '#{status-left}'
+tmux display-message -p '#{status-right}'
+tmux display-message -p '#{status-format[1]}'
+#+end_src
 
 * 当前功能：zv-copy-line
 
@@ -489,7 +1398,7 @@ git diff --check
 本项目曾经使用下面的配置加载本地插件：
 
 #+begin_src tmux
-set -g @plugin 'file:///home/valjean/workspace/own/misc/tmux-misc'
+set -g @plugin 'file:///path/to/tmux-misc'
 #+end_src
 
 手动执行下面的命令可以正常绑定 =M-s=：
@@ -579,7 +1488,7 @@ tmux list-keys -T prefix | grep -F ' M-s '
 在插件还没有 commit、只想测试当前工作区时，可以绕过 TPM，直接执行入口：
 
 #+begin_src tmux
-run-shell '/home/valjean/workspace/own/misc/tmux-misc/misc.tmux'
+run-shell '/path/to/tmux-misc/misc.tmux'
 #+end_src
 
 或者在 shell 中执行：
@@ -620,10 +1529,3 @@ chmod u+x misc.tmux
 - 所有插件函数使用 =misc_= 前缀。
 - 配置函数应尽量可重复执行，以适应 TPM 重新加载插件的场景。
 - 顶层 =*.tmux= 文件必须是可执行的 Bash 入口，而不是直接写入的 tmux 配置片段。
-
-* 参考
-
-- [[https://github.com/tmux-plugins/tpm][TPM：Tmux Plugin Manager]]
-- [[https://github.com/tmux-plugins/tpm/blob/master/docs/how_to_create_plugin.md][TPM：How to create plugins]]
-- [[https://github.com/tmux-plugins/tmux-sensible/blob/master/sensible.tmux][tmux-sensible 的插件入口示例]]
-- [[https://tmux.app/plugins/#write-heading][tmux.app：How to write your own tmux plugin]]

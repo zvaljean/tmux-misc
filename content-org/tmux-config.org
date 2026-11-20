@@ -1,0 +1,587 @@
+#+title: tmux misc config
+#+PROPERTY: header-args:conf :tangle yes :mkdirp yes :padline yes
+#+PROPERTY: header-args:toml :tangle yes :mkdirp yes :padline yes
+* intro
+
+按 tmux 3.8 来重新整理自己的配置，以前一直使用 =oh-my-tmux= [fn:1](thanks!),会加入一些
+自己的一些需求，简化一些配置。
+
+梳理完毕后，对tmux的各项配置有一定了解，功能是真强。 ✨✨♥️♥️
+
+* setting environment
+** for debug
+- https://tmux.app/config-generator/
+#+begin_src conf :tangle (concat tmux-dir "tmux.conf") 
+
+set-environment -g TMUX_PLUGIN_MANAGER_PATH "/path/to/tmux-misc/demo/plugins/"
+set-environment -g TMUX_CONF "/path/to/tmux-misc/demo/tmux.conf"
+
+#+end_src
+
+* plugins
+放的靠前一些，按键、option总会覆盖自己设置的
+** other
+#+begin_src conf :tangle (concat tmux-dir "tmux.conf") 
+  set -g @plugin 'tmux-plugins/tpm'
+  # set -g @plugin 'tmux-plugins/tmux-sensible'
+  set -g @plugin 'tmux-plugins/tmux-resurrect'
+  set -g @plugin 'tmux-plugins/tmux-continuum'
+    # 会与自己定义的快捷键冲突
+  # set -g @plugin 'christoomey/vim-tmux-navigator'
+  set -g @plugin 'sainnhe/tmux-fzf'
+  # Restore the last saved environment when the tmux server starts
+  set -g @continuum-restore 'on'
+
+#+end_src
+** theme
+*** COMMENT tmux-oasis
+- https://github.com/uhs-robert/tmux-oasis
+- 配置项比较多，可以自己设置一些东西
+#+begin_src conf :tangle (concat tmux-dir "tmux.conf") 
+    set -g @plugin 'uhs-robert/tmux-oasis'
+    # set -g @oasis_flavor "moonlight_dark"  # Optional: defaults to moonlight_dark
+    set -g @oasis_flavor "twilight"  # Optional: defaults to moonlight_dark
+
+  set -g @oasis_status_left "host | session"
+  set -g @oasis_mode_format "icon"
+  set -g @oasis_status_right "sync folder | clock"
+
+set -g @oasis_dim_inactive "off" 
+set -g @oasis_pane_borders "arrows"
+    	
+#+end_src
+*** COMMENT tokyo-night-tmux
+- https://github.com/janoamaral/tokyo-night-tmux/blob/master/README.md
+#+begin_src conf :tangle (concat tmux-dir "tmux.conf") 
+      	set -g @plugin "janoamaral/tokyo-night-tmux"
+    set -g @tokyo-night-tmux_theme day   # night (default) | storm | moon | day
+    set -g @tokyo-night-tmux_transparent 1 # transparent background
+  set -g @tokyo-night-tmux_show_git 1             # local git status
+  set -g @tokyo-night-tmux_show_wbg 1             # GitHub / GitLab stats
+  set -g @tokyo-night-tmux_show_netspeed 1        # network speed
+  # set -g @tokyo-night-tmux_show_battery_widget 1  # battery level
+  # set -g @tokyo-night-tmux_show_music 1           # now playing
+  set -g @tokyo-night-tmux_show_path 1            # current path
+  set -g @tokyo-night-tmux_show_hostname 1        # machine hostname
+
+#+end_src
+
+*** COMMENT catppuccin
+#+begin_src conf :tangle (concat tmux-dir "tmux.conf") 
+
+# Catppuccin status line theme (pinned to a release, as its README recommends)
+set -g @plugin 'catppuccin/tmux#v2.3.2'
+    set -g @catppuccin_flavor 'mocha'
+#+end_src
+
+*** COMMENT tmux-gruvbox
+- https://github.com/egel/tmux-gruvbox/tree/main
+#+begin_src conf :tangle (concat tmux-dir "tmux.conf") 
+   set -g @plugin 'egel/tmux-gruvbox'
+   'dark' 'dark256', 'light', 'light256'
+   set -g @tmux-gruvbox 'light256' 
+#+end_src
+
+* options
+** set-option  :: set
+*** docs
+- https://man.openbsd.org/man1/tmux.1#set-option
+- https://www.man7.org/linux/man-pages/man1/tmux.1.html#DEFAULT_KEY_BINDINGS
+** show-options :: show
+- https://man.openbsd.org/man1/tmux.1#show-options
+- -v :: shows only the option value, not the name
+** set-window-option :: setw
+- https://tmux.app/commands/#cmd-set-window-option
+- 手册中没有这两个命令
+
+** show-window-options  :: showw
+** visual-activity
+- https://man.openbsd.org/man1/tmux.1#visual-activity
+
+** user-option
+tmux also supports user options which are prefixed with a ‘@’. User options may have any name, so long as they are prefixed with ‘@’, and be set to any string. For example:
+#+begin_src shell
+tmux set -wq @foo "abc123"
+tmux show -wv @foo
+#+end_src
+
+** monitor-activity
+- https://man.openbsd.org/man1/tmux.1#monitor-activity
+** config
+
+#+begin_src sh :tangle (concat tmux-dir "tmux.conf") 
+  # ── General ───────────────────────────────────────────────────────────
+  # Lines of scrollback kept per pane (applies to panes created after this is set)
+  set -g history-limit 10000
+  # Wait only 10 ms after Esc, so Vim and Neovim react at once
+  # Already the default on tmux 3.8 (it was 500 before 3.5):
+  # set -s escape-time 10
+  # Show messages for 2 seconds instead of 0.75
+  set -g display-time 2000
+  set -g display-panes-time 800 # slightly longer pane indicators display time
+  # Pass focus events to programs (Vim autoread, editors that save on blur)
+  set -s focus-events on
+  # Set the terminal window title to session and window name
+  set -g set-titles on
+  set -g set-titles-string "#S / #W"
+  # Mark windows with new output in the status line
+  setw -g monitor-activity on
+  set -g visual-activity on
+  # vi keys in copy mode (h/j/k/l, /, ?, w, b ...)
+  setw -g mode-keys vi
+
+  set -s escape-time 10   # faster command sequences
+  set -sg repeat-time 600 # increase repeat timeout
+#+end_src
+*** clipboard
+#+begin_src sh :tangle (concat tmux-dir "tmux.conf") 
+
+  # ── Copy mode and clipboard ───────────────────────────────────────────
+  # 新的配置方式
+  set-option -s set-clipboard external
+  # Vim-like selection: v starts, Ctrl+v toggles block mode, y copies and exits
+  bind -T copy-mode-vi v send-keys -X begin-selection
+  bind -T copy-mode-vi C-v send-keys -X rectangle-toggle
+  bind -T copy-mode-vi y send-keys -X copy-pipe-and-cancel
+
+  # Line numbers in copy mode (new in tmux 3.7)
+  setw -g copy-mode-line-numbers off
+
+  # Pipe every copy (y, Enter, mouse drag) to wl-copy
+  # set -s copy-command "wl-copy"
+  # 来自oh-my-tmux
+  # if-shell 'command -v wl-copy >/dev/null 2>&1' \
+  # 		 'set-option -s copy-command "wl-copy"'
+
+  # if-shell '! command -v wl-copy >/dev/null 2>&1 && command -v xsel >/dev/null 2>&1' \
+  # 		 'set-option -s copy-command "xsel -i -b"'
+
+  # if-shell '! command -v wl-copy >/dev/null 2>&1 && ! command -v xsel >/dev/null 2>&1 && command -v xclip >/dev/null 2>&1' \
+  # 		 'set-option -s copy-command "xclip -i -selection clipboard"'
+
+  # if-shell '! command -v wl-copy >/dev/null 2>&1 && ! command -v xsel >/dev/null 2>&1 && ! command -v xclip >/dev/null 2>&1 && command -v pbcopy >/dev/null 2>&1' \
+  # 		 'set-option -s copy-command "pbcopy"'
+
+  # if-shell '! command -v wl-copy >/dev/null 2>&1 && ! command -v xsel >/dev/null 2>&1 && ! command -v xclip >/dev/null 2>&1 && ! command -v pbcopy >/dev/null 2>&1 && command -v clip.exe >/dev/null 2>&1' \
+  # 		 'set-option -s copy-command "clip.exe"'
+
+  # if-shell '! command -v wl-copy >/dev/null 2>&1 && ! command -v xsel >/dev/null 2>&1 && ! command -v xclip >/dev/null 2>&1 && ! command -v pbcopy >/dev/null 2>&1 && ! command -v clip.exe >/dev/null 2>&1 && [ -c /dev/clipboard ]' \
+  # 		 'set-option -s copy-command "cat > /dev/clipboard"'
+
+#+end_src
+** display
+*** style
+- https://man.openbsd.org/man1/tmux.1#STYLES
+*** format
+- https://man.openbsd.org/man1/tmux.1#FORMATS
+*** misc
+#+begin_src sh :tangle (concat tmux-dir "tmux.conf") 
+
+  # Mouse: click to select panes and windows, drag borders to resize, wheel scrolls
+  # Already the default on tmux 3.8:
+  # set -g mouse on
+  # Number windows and panes from 1, so the first window is Prefix + 1
+  set -g base-index 1
+  setw -g pane-base-index 1
+  # Renumber windows when one is closed (no gaps such as 1 2 4)
+  set -g renumber-windows on
+  set -g set-titles on          # set terminal title
+
+  # ── Colors and terminal ───────────────────────────────────────────────
+  # tmux 3.8 picks a light or dark theme from your terminal's background
+  # Already the default:
+  # set -s theme detect
+  # TERM inside tmux: italics and 256 colors
+  # Already the default when the tmux-256color terminfo entry exists:
+  # set -g default-terminal "tmux-256color"
+  # 24-bit true color when the outer terminal's TERM is xterm-256color (3.6+ also detects COLORTERM=truecolor)
+  set -as terminal-features ",xterm-256color:RGB"
+  # Extended keys, so programs can tell Ctrl+Shift and Ctrl+Enter apart
+  set -s extended-keys on
+  set -as terminal-features ",xterm*:extkeys"
+  # Allow passthrough escape sequences (images in yazi, kitty graphics)
+  setw -g allow-passthrough on
+
+
+  # set -s theme dark 
+  # set -s theme terminal 
+
+
+#+end_src
+** status line
+*** color
+- icon
+- https://unicodeplus.com/
+- https://man.openbsd.org/man1/tmux.1#STYLES
+  中有其他的颜色可用
+#+begin_src conf :tangle (concat tmux-dir "tmux.conf") 
+  set-option -g @zv-color-dark-gray '#080808'
+  set-option -g @zv-color-gray '#303030'
+  set-option -g @zv-color-light-gray '#8a8a8a'
+  set-option -g @zv-color-light-blue '#00afff'
+  set-option -g @zv-color-yellow '#ffff00'
+  set-option -g @zv-color-white '#e4e4e4'
+  set-option -g @zv-color-pink '#ff00af'
+  set-option -g @zv-color-green '#5fff00'
+  set-option -g @zv-color-red '#d70000'
+#+end_src
+*** pane
+- pane_in_mode :: 是 tmux 的一个 Format 变量，用来表示当前 pane 是否处于某种特殊模式。
+  copy-mode synchronize-pane
+#+begin_src sh :tangle (concat tmux-dir "tmux.conf") 
+        # ── Pane borders ──────────────────────────────────────────────────────
+        # Draw pane borders with heavy lines
+        setw -g pane-border-lines heavy
+
+        # 设置非活动 pane 的边框样式
+        set -g pane-border-style "fg=#{@zv-color-light-gray},bg=default"
+
+        # 设置活动 pane 的边框样式：
+        set -g pane-active-border-style "fg=#{?pane_in_mode,#{@zv-color-yellow},#{?pane_synchronized,#{@zv-color-red},#{@zv-color-white}}},bg=default"
+
+  	  # display-panes 命令是显示的格式
+        set -g display-panes-colour "#{@zv-color-light-blue}"
+        set -g display-panes-active-colour "#{@zv-color-light-blue}"
+         #set-option -g display-panes-format  "#{pane_index}:#{pane_current_command}"
+
+        # off | top | bottom | top-floating | bottom-floating
+        # 控制pane title  显示的位置, pane-border-format 控制显示的格式
+        set -g  pane-border-status off
+        # Show each pane's number and running command in its border
+        # setw -g pane-border-status top
+        # setw -g pane-border-format " #P: #{pane_current_command} "
+
+  # 设置活动 pane 的边框指示方式：
+      set-window-option -g pane-border-indicators arrows
+    # 设置 pane 编号显示时间，单位为毫秒
+      set-option -g display-panes-time 1000
+#+end_src
+*** windows
+#+begin_src sh :tangle (concat tmux-dir "tmux.conf") 
+
+  set-window-option -g window-status-style \
+  				  "fg=#{@zv-color-light-gray},bg=#{@zv-color-dark-gray},none"
+  set-window-option -g window-status-current-style \
+  				  "fg=#{@zv-color-dark-gray},bg=#{@zv-color-light-blue},bold"
+
+  # window-list
+  set-window-option -g window-status-format \
+  				  ' #I #W #{?window_activity_flag,*,}#{?window_bell_flag,!,}#{?window_zoomed_flag,Z ,}'
+  set-window-option -g window-status-current-format \
+  				  ' #I #W #{?window_activity_flag,*,}#{?window_bell_flag,!,}#{?window_zoomed_flag,Z ,}'
+
+  set-window-option -g window-status-activity-style \
+  				  "fg=#{@zv-color-yellow},bg=default,underscore"
+  set-window-option -g window-status-bell-style \
+  				  "fg=#{@zv-color-red},bg=default,blink,bold"
+  set-window-option -g window-status-last-style \
+  				  "fg=#{@zv-color-light-blue},bg=#{@zv-color-gray},none"
+  set-window-option -g window-status-separator ''
+
+#+end_src
+
+*** COMMENT side-status
+- 暂时还实现该功能，可能再3.9版本
+- https://man.openbsd.org/tmux.1#side-status 
+- November 16, 2026
+#+begin_src sh :tangle (concat tmux-dir "tmux.conf") 
+
+set-option -g side-status left
+set-option -g side-status-width 20
+set-option -g side-status-style \
+  "fg=#{@zv-color-white},bg=#{@zv-color-dark-gray}"
+set-option -g side-status-format '#S\n#{window_name}\n%H:%M'
+
+#+end_src
+
+*** status-line
+- #[default] 是 tmux status line 中的内嵌样式控制符，用来恢复默认样式。
+#+begin_src sh :tangle (concat tmux-dir "tmux.conf") 
+  # ── Status line ───────────────────────────────────────────────────────
+  # Redraw the status line every 5 seconds (default 15)
+  # vi 模式还要多一个退款方式
+set-option -g status-keys emacs
+
+  set -g status-interval 5
+
+  set-option -g status on
+  set-option -g status-justify left
+
+  set-option -g status-left-length 1000
+
+
+  # 整体
+  set-option -g status-style \
+             "fg=#{@zv-color-white},bg=#{@zv-color-dark-gray},none"
+  set-window-option -g window-status-style \
+           		  "fg=#{@zv-color-light-gray},bg=#{@zv-color-dark-gray},none"
+  set-window-option -g window-status-current-style \
+           		  "fg=#{@zv-color-dark-gray},bg=#{@zv-color-light-blue},bold"
+
+  # 左侧区域,默认配色
+  # set-option -g status-left-style  "fg=#{@zv-color-light-gray},bg=#{@zv-color-dark-gray},bold"
+
+  set-option -g status-left "#[fg=#{@zv-color-dark-gray},bg=#{@zv-color-yellow},bold] \u2211 #S #[default]#[fg=black,bg=#{@zv-color-pink},none]   #{b:pane_current_path} "
+  # [fg=#{@zv-color-dark-gray},bg=#{@zv-color-green},none] ↑#(uptime -p) "
+
+  # 右侧
+  set-option -g status-right-length 150
+  set-option -g status-right-style "fg=#{@zv-color-light-gray},bg=#{@zv-color-dark-gray}"
+
+  set-option -g status-right "#{?client_prefix,⌨ ,}#{?mouse,↗ ,}#{?session_many_attached,⚇ ,}#{?pane_synchronized,⚏ ,} %H:%M | %d %b |\ #[fg=#{@zv-color-white},bg=#{@zv-color-red},bold]#{user} #[default]\
+  #[fg=black,bg=#{@zv-color-white},bold] #{host}#[default]"
+
+#+end_src
+
+*** message
+- message-style：普通提示和消息的样式；
+- message-command-style：vi 命令模式下的提示样式；
+- message-format：提示区域的整体格式；
+- message-line：提示显示在哪一行；
+- prompt-cursor-style：普通 prompt 光标样式；
+- prompt-cursor-colour：普通 prompt 光标颜色；
+- prompt-command-cursor-style：vi 命令模式光标样式；
+- prompt-command-cursor-colour：vi 命令模式光标颜色。
+
+#+begin_src sh :tangle (concat tmux-dir "tmux.conf") 
+
+  set-option -g message-style \
+  		   "fg=#{@zv-color-dark-gray},bg=#{@zv-color-yellow},fill=#{@zv-color-yellow},width=100%,align=left,bold"
+# 进入tmux vi 模式， 这按esc退出, 可以设置 status-keys 来切换到emacs控制
+  set-option -g message-command-style \
+  		   "fg=#{@zv-color-white},bg=#{@zv-color-pink},fill=#{@zv-color-pink},width=100%,align=left,bold"
+
+  set-option -g message-format  "#{?command_prompt,\ #[fg=#{@zv-color-white}#,bg=#{@zv-color-pink}#,fill=#{@zv-color-pink}#,width=100%#,align=left]#{message},#[fg=#{@zv-color-dark-gray}#,bg=#{@zv-color-yellow}#,fill=#{@zv-color-yellow}#,width=100%#,align=left]#{message}}"
+
+
+  set-option -g prompt-cursor-style block
+  set-option -g prompt-cursor-colour "#{@zv-color-light-blue}"
+
+  set-option -g prompt-command-cursor-style block
+  set-option -g prompt-command-cursor-colour "#{@zv-color-yellow}"
+
+#+end_src
+
+** misc
+#+begin_src conf :tangle (concat tmux-dir "tmux.conf") 
+
+#+end_src
+
+* key binding
+** default
+- https://www.man7.org/linux/man-pages/man1/tmux.1.html#DEFAULT_KEY_BINDINGS
+- 尽量复用tmux默认的key bind
+
+默认前缀为 C-b，以下按键均在前缀之后输入。
+C- 表示 Ctrl，M- 表示 Meta（通常为 Alt），按键区分大小写。
+
+| 分类       | 按键                             | 功能                                  |
+|------------+----------------------------------+---------------------------------------|
+| 客户端     | C-b                              | 向窗格内的程序发送 C-b                |
+| 客户端     | C-z                              | 挂起 tmux 客户端                      |
+| 客户端     | d                                | 分离当前客户端                        |
+| 客户端     | D                                | 选择要分离的客户端                    |
+| 客户端     | r                                | 强制重绘当前客户端                    |
+| 会话       | $                                | 重命名当前会话                        |
+| 会话       | (                                | 切换到上一个会话                      |
+| 会话       | )                                | 切换到下一个会话                      |
+| 会话       | L                                | 切换回上次使用的会话                   |
+| 会话       | s                                | 交互选择会话                          |
+| 窗口       | c                                | 创建新窗口                            |
+| 窗口       | &                                | 关闭当前窗口                          |
+| 窗口       | ,                                | 重命名当前窗口                        |
+| 窗口       | '                                | 输入窗口索引并切换                    |
+| 窗口       | .                                | 输入目标索引，移动当前窗口             |
+| 窗口       | 0 ～ 9                           | 切换到索引为 0 ～ 9 的窗口             |
+| 窗口       | n                                | 切换到下一个窗口                      |
+| 窗口       | p                                | 切换到上一个窗口                      |
+| 窗口       | l                                | 切换回上次使用的窗口                   |
+| 窗口       | w                                | 交互选择窗口                          |
+| 窗口       | f                                | 输入文本，在打开的窗口中搜索           |
+| 窗口       | i                                | 显示当前窗口的信息                    |
+| 窗口       | M-n                              | 切换到下一个带铃声或活动标记的窗口     |
+| 窗口       | M-p                              | 切换到上一个带铃声或活动标记的窗口     |
+| 窗口与会话 | Tab                              | 通过模糊匹配选择窗口和会话             |
+| 窗格       | "                                | 上下分割当前窗格                      |
+| 窗格       | %                                | 左右分割当前窗格                      |
+| 窗格       | !                                | 将当前窗格拆出，成为独立窗口           |
+| 窗格       | x                                | 关闭当前窗格                          |
+| 窗格       | z                                | 切换当前窗格的最大化状态               |
+| 窗格       | o                                | 选择当前窗口中的下一个窗格             |
+| 窗格       | ;                                | 切换回上次活动的窗格                   |
+| 窗格       | Up / Down / Left / Right         | 切换到对应方向的窗格                   |
+| 窗格       | q                                | 短暂显示窗格索引                      |
+| 窗格       | m                                | 标记当前窗格                          |
+| 窗格       | M                                | 清除窗格标记                          |
+| 窗格       | {                                | 与上一个窗格交换位置                   |
+| 窗格       | }                                | 与下一个窗格交换位置                   |
+| 窗格       | C-o                              | 向前轮换当前窗口的窗格                 |
+| 窗格       | M-o                              | 向后轮换当前窗口的窗格                 |
+| 调整大小   | C-Up / C-Down / C-Left / C-Right | 按对应方向调整窗格大小，每次 1 个单元格 |
+| 调整大小   | M-Up / M-Down / M-Left / M-Right | 按对应方向调整窗格大小，每次 5 个单元格 |
+| 布局       | M-1                              | even-horizontal，左右均分             |
+| 布局       | M-2                              | even-vertical，上下均分               |
+| 布局       | M-3                              | main-horizontal，主窗格在上           |
+| 布局       | M-4                              | main-horizontal-mirrored，主窗格在下  |
+| 布局       | M-5                              | main-vertical，主窗格在左             |
+| 布局       | M-6                              | main-vertical-mirrored，主窗格在右    |
+| 布局       | M-7                              | tiled，平铺                           |
+| 布局       | Space                            | 切换到下一个预设布局                   |
+| 浮动窗格   | *                                | 创建浮动窗格                          |
+| 浮动窗格   | g 然后 1 / 2 / 3 / 4             | 将浮动窗格移到角落                    |
+| 浮动窗格   | g 然后 Up / Down / Left / Right  | 将浮动窗格移到对应边缘                 |
+| 浮动窗格   | g 然后上述按键的 Meta 组合       | 移动浮动窗格，并调整其大小             |
+| 复制与缓冲 | [                                | 进入复制模式，复制文本或查看历史       |
+| 复制与缓冲 | Page Up                          | 进入复制模式，并向上滚动一页           |
+| 复制与缓冲 | ]                                | 粘贴最近复制的缓冲区内容               |
+| 复制与缓冲 | #                                | 列出所有粘贴缓冲区                    |
+| 复制与缓冲 | =                                | 从列表中交互选择要粘贴的缓冲区         |
+| 复制与缓冲 | -                                | 删除最近复制的文本缓冲区               |
+| 命令与信息 | :                                | 打开 tmux 命令提示符                  |
+| 命令与信息 | ?                                | 列出所有快捷键绑定                    |
+| 命令与信息 | ~                                | 显示 tmux 之前的消息                  |
+| 命令与信息 | t                                | 显示时间                              |
+** docs
+- https://man.openbsd.org/man1/tmux.1#bind-key
+- 按键是配置在table下的
+*** bind-key
+**** options
+- -r :: The -r flag indicates this key may repeat, see the initial-repeat-time and repeat-time options
+- -N :: taches a note to the key (shown with list-keys -N), which can be cleared by passing an empty string.
+- -n :: -n is an alias for -T root.
+**** prefix key table
+- need prefix
+**** root key table
+- without prefix
+**** custom key tables 
+
+** panel
+- 来自[fn:1], 中的灵感 
+- 
+#+begin_src conf :tangle (concat tmux-dir "tmux.conf") 
+bind  0 select-window -t :=10 # and make <prefix> 0 select window with index 10
+#+end_src
+
+** config
+
+#+begin_src sh :tangle (concat tmux-dir "tmux.conf") 
+  # bind r source-file ~/.config/tmux/tmux-office.conf \; display-message "~/.config/tmux/tmux-office.conf reloaded"
+  bind r source-file "$TMUX_CONF" \; display-message "configuration reloaded"
+
+
+  # ── Panes and windows ─────────────────────────────────────────────────
+  # Prefix + | splits left/right and Prefix + - splits top/bottom, in the current directory
+  # (- replaces the default delete-buffer key; % and " keep working)
+  # bind | split-window -h -c "#{pane_current_path}"
+  # bind - split-window -v -c "#{pane_current_path}"
+  # bind % split-window -h -c "#{pane_current_path}"
+  # bind '"' split-window -v -c "#{pane_current_path}"
+  # New windows open in the current directory too
+  # bind c new-window -c "#{pane_current_path}"
+  # Prefix + h/j/k/l moves between panes like Vim
+  # (l replaces last-window; Prefix + ; still goes to the last pane)
+  bind h select-pane -L
+  bind j select-pane -D
+  bind k select-pane -U
+  bind l select-pane -R
+  # Alt + arrow keys move between panes without the prefix
+  # bind -n M-Left select-pane -L
+  # bind -n M-Right select-pane -R
+  # bind -n M-Up select-pane -U
+  # bind -n M-Down select-pane -D
+  # Prefix + H/J/K/L resizes the pane by 5 cells; hold the letter to repeat
+  # (L replaces switch-client -l)
+  bind -r H resize-pane -L 5
+  bind -r J resize-pane -D 5
+  bind -r K resize-pane -U 5
+  bind -r L resize-pane -R 5
+
+  # clear both screen and history
+  bind -n C-l send-keys C-l \; run 'sleep 0.2' \; clear-history
+
+
+  bind-key s choose-tree -s
+
+  # bind-key s choose-tree -Z -F \
+  # 		 '#{?pane_format,#{pane_index}: #{pane_current_command} | #{pane_current_path},}'
+
+  bind m set -gF mouse '#{?mouse,off,on}' \; display "mouse: #{?mouse,on,off}"
+
+#+end_src
+** buffer
+#+begin_src sh :tangle (concat tmux-dir "tmux.conf") 
+
+bind b list-buffers     # list paste buffers
+bind p paste-buffer -p  # paste from the top paste buffer
+bind P choose-buffer    # choose which buffer to paste from
+
+#+end_src
+** windows
+#+begin_src sh :tangle (concat tmux-dir "tmux.conf") 
+
+  unbind-key n 					#next-window
+  unbind-key p 					#previous-window
+  # unbind-key C-n 					#next-window
+  # unbind-key -T prefix C-p		#previous-window
+
+  bind -r C-h previous-window                             # select previous window
+  bind -r C-l next-window                                 # select next window
+  bind -r C-S-H swap-window -t -1 \; select-window -t -1  # swap current window with the previous one
+  bind -r C-S-L swap-window -t +1 \; select-window -t +1  # swap current window with the next one
+  bind Tab last-window                                    # move to last active window
+
+  # bind -n C-h select-window  -p
+
+#+end_src
+** copy-mode
+#+begin_src conf :tangle (concat tmux-dir "tmux.conf") 
+
+bind Enter copy-mode # enter copy mode
+bind -T copy-mode-vi v send -X begin-selection
+bind -T copy-mode-vi C-v send -X rectangle-toggle
+bind -T copy-mode-vi y send -X copy-selection-and-cancel
+bind -T copy-mode-vi Escape send -X cancel
+bind -T copy-mode-vi H send -X start-of-line
+bind -T copy-mode-vi L send -X end-of-line
+
+#+end_src
+
+* tpm last
+❗❗需要放置在最后面
+#+begin_src conf :tangle (concat tmux-dir "tmux.conf") 
+
+# Install TPM and the plugins automatically the first time tmux starts
+if "test ! -d $TMUX_PLUGIN_MANAGER_PATH/tpm" \
+   "run 'git clone https://github.com/tmux-plugins/tpm $TMUX_PLUGIN_MANAGER_PATH/tpm && $TMUX_PLUGIN_MANAGER_PATH/tpm/bin/install_plugins'"
+# Keep this line at the very bottom of the file
+
+run '$TMUX_PLUGIN_MANAGER_PATH/tpm/tpm'
+#+end_src
+
+
+* Reference
+- [[https://man.openbsd.org/man1/tmux.1][manual]]
+- [[https://github.com/tmux-plugins/tpm][TPM：Tmux Plugin Manager]]
+- [[https://github.com/tmux-plugins/tpm/blob/master/docs/how_to_create_plugin.md][TPM：How to create plugins]]
+- [[https://github.com/tmux-plugins/tmux-sensible/blob/master/sensible.tmux][tmux-sensible 的插件入口示例]]
+- [[https://tmux.app/plugins/#write-heading][tmux.app：How to write your own tmux plugin]]
+- https://github.com/rothgar/awesome-tmux#themes
+- https://github.com/semi710/minimal-tmux-status
+- https://github.com/nordtheme/tmux
+- https://github.com/rose-pine/tmux
+- https://github.com/egel/tmux-gruvbox
+- https://github.com/janoamaral/tokyo-night-tmux
+- https://github.com/uhs-robert/tmux-oasis
+
+* Footnotes
+
+[fn:2] 
+[fn:1] https://github.com/gpakosz/.tmux/blob/master/README.md 
+
+* local variable
+# Local Variables:
+# org-confirm-babel-evaluate: nil
+# tmux-dir: "../demo/"
+# eval: (add-hook 'after-save-hook #'org-babel-tangle nil t)
+# End:
+

@@ -6,8 +6,8 @@ misc_set_default() {
 	local option="$1"
 	local value="$2"
 
-	if ! tmux show-option -gqv "$option" >/dev/null 2>&1; then
-		tmux set-option -gq "$option" "$value"
+	if ! tmux show-option -g "$option" >/dev/null 2>&1; then
+		tmux set-option -g "$option" "$value"
 	fi
 }
 
@@ -23,6 +23,7 @@ misc_init_options() {
 	misc_set_default status-keys vi
 	misc_set_default mode-keys vi
 }
+
 
 misc_configure_zv_copy_line() {
 	local key
