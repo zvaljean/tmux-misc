@@ -224,6 +224,8 @@ tmux show -wv @foo
   set-option -g @zv-color-pink '#ff00af'
   set-option -g @zv-color-green '#5fff00'
   set-option -g @zv-color-red '#d70000'
+  # 比普通浅灰更柔和，专门用于 pane 边框
+  set-option -g @zv-color-pane-border '#4a4a4a'
 #+end_src
 *** pane
 - pane_in_mode :: 是 tmux 的一个 Format 变量，用来表示当前 pane 是否处于某种特殊模式。
@@ -234,10 +236,10 @@ tmux show -wv @foo
         setw -g pane-border-lines heavy
 
         # 设置非活动 pane 的边框样式
-        set -g pane-border-style "fg=#{@zv-color-light-gray},bg=default"
+        set -g pane-border-style "fg=#{@zv-color-pane-border},bg=default"
 
         # 设置活动 pane 的边框样式：
-        set -g pane-active-border-style "fg=#{?pane_in_mode,#{@zv-color-yellow},#{?pane_synchronized,#{@zv-color-red},#{@zv-color-white}}},bg=default"
+        set -g pane-active-border-style "fg=#{?pane_in_mode,#{@zv-color-yellow},#{?pane_synchronized,#{@zv-color-red},#{@zv-color-light-blue}}},bg=default"
 
   	  # display-panes 命令是显示的格式
         set -g display-panes-colour "#{@zv-color-light-blue}"
@@ -252,7 +254,8 @@ tmux show -wv @foo
         # setw -g pane-border-format " #P: #{pane_current_command} "
 
   # 设置活动 pane 的边框指示方式：
-      set-window-option -g pane-border-indicators arrows
+      # 同时使用边框颜色和箭头区分活动 pane
+      set-window-option -g pane-border-indicators both
     # 设置 pane 编号显示时间，单位为毫秒
       set-option -g display-panes-time 1000
 #+end_src
@@ -321,7 +324,8 @@ set-option -g status-keys emacs
   # 左侧区域,默认配色
   # set-option -g status-left-style  "fg=#{@zv-color-light-gray},bg=#{@zv-color-dark-gray},bold"
 
-  set-option -g status-left "#[fg=#{@zv-color-dark-gray},bg=#{@zv-color-yellow},bold] \u2211 #S #[default]#[fg=black,bg=#{@zv-color-pink},none]   #{b:pane_current_path} "
+  # 当前路径 basename 固定占 30 列：超长时显示前缀和 ...，较短时右侧补空格
+  set-option -g status-left "#[fg=#{@zv-color-dark-gray},bg=#{@zv-color-yellow},bold] \u2211 #S #[default]#[fg=black,bg=#{@zv-color-pink},none]   #{=/30/...;p-30:b:pane_current_path} "
   # [fg=#{@zv-color-dark-gray},bg=#{@zv-color-green},none] ↑#(uptime -p) "
 
   # 右侧
@@ -558,7 +562,6 @@ if "test ! -d $TMUX_PLUGIN_MANAGER_PATH/tpm" \
 run '$TMUX_PLUGIN_MANAGER_PATH/tpm/tpm'
 #+end_src
 
-
 * Reference
 - [[https://man.openbsd.org/man1/tmux.1][manual]]
 - [[https://github.com/tmux-plugins/tpm][TPM：Tmux Plugin Manager]]
@@ -574,8 +577,6 @@ run '$TMUX_PLUGIN_MANAGER_PATH/tpm/tpm'
 - https://github.com/uhs-robert/tmux-oasis
 
 * Footnotes
-
-[fn:2] 
 [fn:1] https://github.com/gpakosz/.tmux/blob/master/README.md 
 
 * local variable
